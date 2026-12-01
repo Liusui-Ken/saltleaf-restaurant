@@ -1396,7 +1396,7 @@ a {
 }
 .svc {
   display: grid;
-  grid-template-columns: minmax(70px, 1fr) 110px 110px 34px;
+  grid-template-columns: minmax(70px, 1fr) 132px 132px 34px;
   gap: 6px;
   align-items: center;
   margin-bottom: 6px;
@@ -1407,7 +1407,7 @@ a {
 }
 .svc-lbl {
   display: grid;
-  grid-template-columns: minmax(70px, 1fr) 110px 110px 34px;
+  grid-template-columns: minmax(70px, 1fr) 132px 132px 34px;
   gap: 6px;
   font-size: 11px;
   color: var(--text-2);
@@ -1529,9 +1529,31 @@ a {
   .step {
     padding: 16px;
   }
+  /* Phones: the service name gets its own line, the two times share the next one
+     ("05:30 PM" doesn't fit in a third of a phone screen). */
   .svc,
   .svc-lbl {
-    grid-template-columns: minmax(0, 1fr) 88px 88px 34px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 34px;
+  }
+  .svc > input:first-child {
+    grid-column: 1 / -1;
+  }
+  .svc-lbl > span:first-child {
+    display: none;
+  }
+  .week-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .svc-lbl {
+    margin-left: 0 !important; /* desktop lines it up past the day column, which phones put on its own line */
+  }
+  /* A floating badge covers half a phone screen's buttons (e.g. "Save settings"); sit at the page end instead. */
+  .demo-badge {
+    position: static;
+    display: block;
+    width: fit-content;
+    margin: 12px 16px 20px;
   }
   .date-nav h2 {
     min-width: 0;
