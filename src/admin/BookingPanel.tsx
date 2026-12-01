@@ -98,7 +98,7 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
         </div>
         <div className="actions" style={{ alignItems: 'center' }}>
           <StatusBadge s={b.status} />
-          {nextStatuses(b, now).map((s) => (
+          {nextStatuses(b, now, ctx.settings.timeZone).map((s) => (
             <button key={s} className={`btn${s === 'seated' || s === 'completed' ? ' primary' : ''}${s === 'cancelled' || s === 'no-show' ? ' danger' : ''}`} disabled={busy} onClick={() => run({ status: s })}>
               {ACTION_LABEL[s]}
             </button>

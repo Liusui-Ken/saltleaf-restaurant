@@ -1,6 +1,6 @@
 // Availability rules. Pure functions of (settings, floor, current holds, now): the browser uses
 // them to draw the booking screens and the server re-runs the same checks before saving anything.
-import { addDays, dateKey, daysBetween, isDateKey, minutesOf, weekday } from './time.ts';
+import { addDays, clock, daysBetween, isDateKey, weekday } from './time.ts';
 import { ACTIVE, type Area, type Floor, type Hold, type Service, type Settings, type Table } from './types.ts';
 
 export interface Ctx {
@@ -44,7 +44,7 @@ export function slotStarts(s: Settings, date: string): { start: number; service:
 /** Is this day open for online booking at all, given today's date and the booking window? */
 export function dateState(s: Settings, date: string, now: Date): 'ok' | 'past' | 'closed' | 'too-far' {
   if (!isDateKey(date)) return 'closed';
-  const ahead = daysBetween(dateKey(now), date);
+  const ahead = daysBetween(clock(now, s.timeZone).date, date);
   if (ahead < 0) return 'past';
   if (ahead > s.bookingWindowDays) return 'too-far';
   return servicesOn(s, date).length ? 'ok' : 'closed';
@@ -123,8 +123,9 @@ export function bestOption(
 export function daySlots(ctx: Ctx, date: string, party: number, area: Area | 'any', now: Date, ignoreId?: string): Slot[] {
   const state = dateState(ctx.settings, date, now);
   if (state === 'closed' || state === 'too-far') return [];
-  const today = date === dateKey(now);
-  const nowMin = minutesOf(now);
+  const here = clock(now, ctx.settings.timeZone);
+  const today = date === here.date;
+  const nowMin = here.minutes;
   return slotStarts(ctx.settings, date).map(({ start, service }) => {
     if (state === 'past' || (today && start <= nowMin)) return { start, service, available: false, reason: 'past' };
     if (today && start < nowMin + ctx.settings.leadMinutes) return { start, service, available: false, reason: 'soon' };

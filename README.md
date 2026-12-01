@@ -68,13 +68,14 @@ The server uses only Node's built-in modules: no database to install, the data i
 
 ```bash
 npm run build:server                     # builds the site to talk to the server
-ADMIN_PASSWORD='choose-a-long-one' npm run server
+ADMIN_PASSWORD='choose-a-long-one' RESTAURANT_TZ=America/New_York npm run server
 # → http://localhost:8787  (site + API in one process, data in saltleaf.db)
 ```
 
 | Variable | Meaning |
 |---|---|
 | `ADMIN_PASSWORD` | Staff password (required, 8+ characters). |
+| `RESTAURANT_TZ` | The restaurant's time zone, e.g. `America/New_York` or `Asia/Taipei` (required). Hosting servers usually run on UTC; this is what decides "today" and when online booking closes for tonight. |
 | `PORT` | Default `8787`. |
 | `DB_PATH` | SQLite file, default `saltleaf.db`. |
 | `TOKEN_SECRET` | Keeps staff signed in across restarts. |

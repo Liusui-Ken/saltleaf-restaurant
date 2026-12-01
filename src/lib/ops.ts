@@ -1,7 +1,7 @@
 // Everything that creates or changes a booking goes through here, in the browser demo and on the
 // server alike, so the rules (and their error messages) are defined exactly once.
 import { bestOption, dateState, freeTables, options, slotStarts, turnTime, type Ctx } from './engine.ts';
-import { dateKey, isDateKey, minutesOf } from './time.ts';
+import { clock, isDateKey } from './time.ts';
 import {
   ACTIVE,
   AREAS,
@@ -67,7 +67,8 @@ function checkGuestSlot(s: Settings, date: string, start: number, party: number,
   if (st === 'too-far') throw new BookingError('invalid', `We take bookings up to ${s.bookingWindowDays} days ahead.`, 'date');
   if (st === 'closed') throw new BookingError('invalid', 'We are closed that day.', 'date');
   if (!slotStarts(s, date).some((x) => x.start === start)) throw new BookingError('invalid', 'That is not one of our booking times.', 'start');
-  if (date === dateKey(now) && start < minutesOf(now) + s.leadMinutes) {
+  const here = clock(now, s.timeZone);
+  if (date === here.date && start < here.minutes + s.leadMinutes) {
     throw new BookingError('invalid', `Online bookings close ${s.leadMinutes} minutes before the table time. Please call us.`, 'start');
   }
 }
@@ -119,20 +120,26 @@ export function matchesGuest(b: Booking, code: string, email: string): boolean {
   return b.code === code.trim().toUpperCase() && b.email === email.trim().toLowerCase();
 }
 
-function guestEditable(b: Booking, now: Date) {
+/** Not yet started, by the restaurant's clock. */
+export function notStarted(b: Booking, now: Date, timeZone?: string): boolean {
+  const here = clock(now, timeZone);
+  return b.date > here.date || (b.date === here.date && b.start > here.minutes);
+}
+
+function guestEditable(b: Booking, now: Date, timeZone?: string) {
   if (b.status !== 'confirmed') throw new BookingError('invalid', 'This booking can no longer be changed online.');
-  if (b.date < dateKey(now) || (b.date === dateKey(now) && b.start <= minutesOf(now))) {
+  if (!notStarted(b, now, timeZone)) {
     throw new BookingError('invalid', 'This booking has already started.');
   }
 }
 
-export function planGuestCancel(b: Booking, now: Date): Booking {
-  guestEditable(b, now);
+export function planGuestCancel(b: Booking, now: Date, timeZone?: string): Booking {
+  guestEditable(b, now, timeZone);
   return { ...b, status: 'cancelled', updatedAt: now.toISOString() };
 }
 
 export function planGuestChange(ctx: Ctx, b: Booking, change: { date: string; start: number; party: number }, now: Date): Booking {
-  guestEditable(b, now);
+  guestEditable(b, now, ctx.settings.timeZone);
   checkGuestSlot(ctx.settings, change.date, change.start, change.party, now);
   const opts = options(ctx, change.date, change.start, change.party, { ignoreId: b.id });
   // Keep the guest's table if it still works; otherwise the best table, preferring the same area.
@@ -161,8 +168,8 @@ const NEXT: Record<Status, Status[]> = {
   cancelled: ['confirmed'],
 };
 /** The status buttons to show staff for a booking right now. */
-export const nextStatuses = (b: Booking, now: Date) =>
-  NEXT[b.status].filter((s) => b.date <= dateKey(now) || !['seated', 'completed', 'no-show'].includes(s));
+export const nextStatuses = (b: Booking, now: Date, timeZone?: string) =>
+  NEXT[b.status].filter((s) => b.date <= clock(now, timeZone).date || !['seated', 'completed', 'no-show'].includes(s));
 
 function staffTables(ctx: Ctx, date: string, start: number, party: number, duration: number, tableIds: string[], ignoreId?: string): string[] {
   if (!tableIds.length) {
@@ -221,13 +228,14 @@ export function planAdminUpdate(ctx: Ctx, b: Booking, patch: AdminPatch, now: Da
 
   if (patch.status !== undefined && patch.status !== b.status) {
     if (!NEXT[b.status].includes(patch.status)) throw new BookingError('invalid', `A ${b.status} booking can't be marked ${patch.status}.`, 'status');
-    if (['seated', 'completed', 'no-show'].includes(patch.status) && b.date > dateKey(now)) {
+    const here = clock(now, ctx.settings.timeZone);
+    if (['seated', 'completed', 'no-show'].includes(patch.status) && b.date > here.date) {
       throw new BookingError('invalid', 'Guests can only be seated or marked on the day of the booking.', 'status');
     }
     next.status = patch.status;
     // Finishing early hands the table back straight away, so walk-ins can use it.
-    if (patch.status === 'completed' && b.date === dateKey(now)) {
-      const sat = minutesOf(now) - b.start;
+    if (patch.status === 'completed' && b.date === here.date) {
+      const sat = here.minutes - b.start;
       if (sat > 0 && sat < b.duration) next.duration = Math.max(ctx.settings.slotMinutes, Math.ceil(sat / 5) * 5);
     }
   }

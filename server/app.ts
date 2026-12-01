@@ -19,6 +19,8 @@ export interface AppOptions {
   corsOrigin?: string;
   /** Running behind a hosting proxy or load balancer: read the guest's address from X-Forwarded-For. */
   trustProxy?: boolean;
+  /** The restaurant's time zone, e.g. "America/New_York". The server's own clock zone is usually UTC. */
+  timeZone?: string;
 }
 
 const COLS = ['id', 'code', 'date', 'start', 'duration', 'party', 'table_ids', 'name', 'phone', 'email', 'occasion', 'notes', 'source', 'status', 'created_at', 'updated_at'];
@@ -96,7 +98,7 @@ export function createApp(opts: AppOptions) {
     update: db.prepare(`UPDATE bookings SET ${COLS.filter((c) => c !== 'id').map((c) => `${c} = :${c}`).join(', ')} WHERE id = :id`),
   };
 
-  const settings = (): Settings => JSON.parse(String((q.settings.get() as Row).json)) as Settings;
+  const settings = (): Settings => ({ ...(JSON.parse(String((q.settings.get() as Row).json)) as Settings), timeZone: opts.timeZone });
   /** Everything that can collide with a booking on `date`: that day and late tables from the day before. */
   const ctxFor = (...dates: string[]): Ctx => {
     const rows = dates.flatMap((d) => q.around.all(addDays(d, -1), d) as Row[]);
@@ -213,7 +215,7 @@ export function createApp(opts: AppOptions) {
       const b = await body(req);
       throttle('guest:' + ip, 30);
       return tx(() => {
-        const next = planGuestCancel(findGuest(b.code, b.email), now());
+        const next = planGuestCancel(findGuest(b.code, b.email), now(), opts.timeZone);
         q.update.run(toRow(next));
         return next;
       });

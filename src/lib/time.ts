@@ -36,6 +36,34 @@ export function minutesOf(d: Date): number {
   return d.getHours() * 60 + d.getMinutes();
 }
 
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * The restaurant's own date and time of day at the instant `now`. Every "is it too late to book
+ * tonight?" check goes through here, because the computer asking is often somewhere else: a
+ * hosting server runs on UTC, and a tourist books from home. Without a zone (the browser demo)
+ * it is this computer's clock.
+ */
+export function clock(now: Date, timeZone?: string): { date: string; minutes: number } {
+  if (!timeZone) return { date: dateKey(now), minutes: minutesOf(now) };
+  let f = clocks.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    clocks.set(timeZone, f);
+  }
+  const p = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: (Number(p.hour) % 24) * 60 + Number(p.minute) };
+}
+
+export function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function fmtTime(min: number): string {
   const h = Math.floor(min / 60) % 24;
   const m = min % 60;

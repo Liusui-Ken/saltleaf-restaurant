@@ -3,7 +3,7 @@ import { FloorPlan } from '../components/FloorPlan.tsx';
 import { dayLoad, servicesOn, slotStarts, type Ctx } from '../lib/engine.ts';
 import { holdsOf } from '../lib/ops.ts';
 import type { PublicInfo } from '../lib/store.ts';
-import { addDays, dateKey, fmtDate, fmtTime, minutesOf } from '../lib/time.ts';
+import { addDays, clock, fmtDate, fmtTime } from '../lib/time.ts';
 import { ACTIVE, type Booking, type Table } from '../lib/types.ts';
 import { DemoBadge, Icon, Leaf, ThemeButton } from '../shared.tsx';
 import { errText, href, store, useNow } from '../util.ts';
@@ -79,10 +79,14 @@ function Login({ onIn }: { onIn: () => void }) {
 
 function Desk({ onOut }: { onOut: () => void }) {
   const now = useNow(30_000);
-  const today = dateKey(now);
-  const [date, setDate] = useState(today);
   const [view, setView] = useState<View>('timeline');
   const [info, setInfo] = useState<PublicInfo | null>(null);
+  // "Today" is the restaurant's today, known once its settings arrive; until a day is picked the
+  // screen follows it, so it also rolls over at midnight on its own.
+  const here = clock(now, info?.settings.timeZone);
+  const today = here.date;
+  const [picked, setDate] = useState<string | null>(null);
+  const date = picked ?? today;
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
@@ -110,7 +114,7 @@ function Desk({ onOut }: { onOut: () => void }) {
   const sel = bookings.find((b) => b.id === selId) ?? null;
   const saved = (b: Booking) => setBookings((bs) => (bs.some((x) => x.id === b.id) ? bs.map((x) => (x.id === b.id ? b : x)) : [...bs, b]));
 
-  const nowMin = minutesOf(now);
+  const nowMin = here.minutes;
   const newDraft = (over: Partial<Draft> = {}): Draft => {
     const slots = ctx ? slotStarts(ctx.settings, date) : [];
     const nextSlot = slots.find((s) => date !== today || s.start > nowMin)?.start ?? 19 * 60;
@@ -243,12 +247,13 @@ function Kpis({ ctx, date, day, now }: { ctx: Ctx; date: string; day: Booking[];
     const end = svs[i + 1]?.open ?? 1440;
     return `${sv.name} ${live.filter((b) => b.status !== 'no-show' && b.start >= (i === 0 ? 0 : sv.open) && b.start < end).reduce((n, b) => n + b.party, 0)}`;
   });
-  const nowMin = minutesOf(now);
+  const here = clock(now, ctx.settings.timeZone);
+  const nowMin = here.minutes;
   const seated = day.filter((b) => b.status === 'seated');
-  const late = date === dateKey(now) ? day.filter((b) => b.status === 'confirmed' && b.start + 15 <= nowMin) : [];
+  const late = date === here.date ? day.filter((b) => b.status === 'confirmed' && b.start + 15 <= nowMin) : [];
   const noShows = day.filter((b) => b.status === 'no-show').length;
   const cancelled = day.filter((b) => b.status === 'cancelled').length;
-  const nextUp = date === dateKey(now) ? day.find((b) => b.status === 'confirmed' && b.start >= nowMin) : undefined;
+  const nextUp = date === here.date ? day.find((b) => b.status === 'confirmed' && b.start >= nowMin) : undefined;
   return (
     <div className="kpis">
       <div className="card kpi">

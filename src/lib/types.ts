@@ -91,6 +91,12 @@ export interface Settings {
   /** How long before a slot online booking closes. */
   leadMinutes: number;
   bookingWindowDays: number;
+  /**
+   * The restaurant's time zone (e.g. "America/New_York"), which decides what "today" and "too late
+   * to book" mean. The server fills it in from its configuration; the browser-only demo leaves it
+   * out and uses the visitor's own clock.
+   */
+  timeZone?: string;
 }
 
 export interface Floor {

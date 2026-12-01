@@ -3,6 +3,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { isTimeZone } from '../src/lib/time.ts';
 import { createApp } from './app.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -14,7 +15,15 @@ if (!password || password.length < 8) {
   process.exit(1);
 }
 
+// "Too late to book tonight" depends on the restaurant's clock, and hosting servers run on UTC.
+const timeZone = process.env.RESTAURANT_TZ ?? '';
+if (!timeZone || !isTimeZone(timeZone)) {
+  console.error('Set RESTAURANT_TZ to the time zone of the restaurant, for example America/New_York or Asia/Taipei.');
+  process.exit(1);
+}
+
 const app = createApp({
+  timeZone,
   dbPath: process.env.DB_PATH ?? join(root, 'saltleaf.db'),
   adminPassword: password,
   secret: process.env.TOKEN_SECRET,

@@ -98,3 +98,32 @@ describe('behind a hosting proxy', () => {
     }
   });
 });
+
+describe('a server running on UTC for a restaurant in New York', () => {
+  it('judges "too late tonight" by the restaurant’s clock and tells the browser which zone that is', async () => {
+    // 18:00 Friday in New York is 23:00 UTC, when a server on its own clock would turn tonight away.
+    const ny = createApp({ dbPath: ':memory:', adminPassword: 'correct horse', secret: 't', now: () => new Date('2026-12-04T23:00:00Z'), timeZone: 'America/New_York' });
+    const srv = createServer(async (req, res) => {
+      if (!(await ny.handle(req, res))) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => srv.listen(0, r));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const post = (path: string, body: unknown, token?: string, method = 'POST') =>
+      fetch(url + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+    try {
+      expect((await post('/api/bookings', { ...guest, start: 19 * 60 + 30 })).status).toBe(200);
+      expect((await post('/api/bookings', { ...guest, tableIds: ['W2'], start: 17 * 60 + 30 })).status).toBe(400);
+      const info = (await (await fetch(url + '/api/info')).json()) as { settings: { timeZone?: string } };
+      expect(info.settings.timeZone).toBe('America/New_York');
+      // Saving settings from the staff screen can't change the zone; it comes from the server's configuration.
+      const { token } = (await (await post('/api/admin/login', { password: 'correct horse' })).json()) as { token: string };
+      const saved = await post('/api/admin/settings', { ...info.settings, timeZone: 'Asia/Taipei' }, token, 'PUT');
+      expect(saved.status).toBe(200);
+      const again = (await (await fetch(url + '/api/info')).json()) as { settings: { timeZone?: string } };
+      expect(again.settings.timeZone).toBe('America/New_York');
+    } finally {
+      srv.close();
+      ny.close();
+    }
+  });
+});

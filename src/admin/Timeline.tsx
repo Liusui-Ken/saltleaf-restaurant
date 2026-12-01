@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { servicesOn, type Ctx } from '../lib/engine.ts';
-import { dateKey, fmtTime, minutesOf } from '../lib/time.ts';
+import { clock, fmtTime } from '../lib/time.ts';
 import { AREA_LABEL, AREAS, type Booking } from '../lib/types.ts';
 
 const PX = 2; // pixels per minute
@@ -32,8 +32,9 @@ export function Timeline({
   const x = (m: number) => (m - from) * PX;
   const hours: number[] = [];
   for (let h = Math.ceil(from / 60); h * 60 <= to; h++) hours.push(h * 60);
-  const isToday = date === dateKey(now);
-  const nowMin = minutesOf(now);
+  const here = clock(now, ctx.settings.timeZone);
+  const isToday = date === here.date;
+  const nowMin = here.minutes;
   const shown = day.filter((b) => b.status !== 'cancelled');
 
   // Closed stretches inside the visible range (e.g. between lunch and dinner).

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { SlotPicker, type Pick } from '../components/SlotPicker.tsx';
 import { RESTAURANT } from '../lib/config.ts';
 import { bookingIcs } from '../lib/ics.ts';
-import { dateKey, fmtDate, fmtTime, minutesOf } from '../lib/time.ts';
+import { notStarted } from '../lib/ops.ts';
+import { fmtDate, fmtTime } from '../lib/time.ts';
 import type { Booking } from '../lib/types.ts';
 import { Icon, StatusBadge } from '../shared.tsx';
 import { download, errText, store, useNow, type Route, fmtDuration } from '../util.ts';
@@ -42,8 +43,13 @@ export function Manage({ route }: { route: Route }) {
     if (c && e) void find(c, e);
   });
 
+  // Whether it has started is judged by the restaurant's clock, not the guest's.
+  const [timeZone, setTimeZone] = useState<string | undefined>();
+  useEffect(() => {
+    store.info().then((i) => setTimeZone(i.settings.timeZone), () => {});
+  }, []);
   const now = useNow();
-  const editable = b && b.status === 'confirmed' && (b.date > dateKey(now) || (b.date === dateKey(now) && b.start > minutesOf(now)));
+  const editable = b && b.status === 'confirmed' && notStarted(b, now, timeZone);
 
   return (
     <SiteShell>

@@ -5,6 +5,7 @@ import { bookingIcs } from './ics.ts';
 import { LocalStore } from './local-store.ts';
 import { holdsOf, makeCode, makeId, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from './ops.ts';
 import { seedBookings } from './seed.ts';
+import { clock } from './time.ts';
 import { ACTIVE, BookingError, type Booking, type GuestInput, type Settings } from './types.ts';
 
 // Monday Nov 30 2026, 10:00 local. Friday Dec 4 is a normal lunch + dinner day; Mondays are closed.
@@ -326,5 +327,46 @@ describe('booking codes', () => {
     spy.mockRestore();
     expect(codes.size).toBeGreaterThan(195);
     for (const c of codes) expect(c).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  });
+});
+
+describe('the restaurant’s clock, not the computer’s', () => {
+  // Hosting servers run on UTC and guests book from other countries. These instants are absolute,
+  // so the tests mean the same on any machine.
+  const ny: Settings = { ...DEFAULT_SETTINGS, timeZone: 'America/New_York' };
+  const taipei: Settings = { ...DEFAULT_SETTINGS, timeZone: 'Asia/Taipei' };
+  const friday6pmNY = new Date('2026-12-04T23:00:00Z'); // 18:00 Friday in New York, 23:00 UTC
+  const friday8pmTaipei = new Date('2026-12-04T12:00:00Z'); // 20:00 Friday in Taipei, 12:00 UTC
+
+  it('keeps tonight bookable in New York at 6 PM, though it is already 11 PM on the UTC server', () => {
+    const slots = daySlots({ settings: ny, floor: FLOOR, holds: [] }, FRI, 2, 'any', friday6pmNY);
+    const at = (min: number) => slots.find((s) => s.start === min);
+    expect(at(t(18))?.reason).toBe('past');
+    expect(at(t(18, 30))?.reason).toBe('soon'); // inside the 60-minute cut-off
+    expect(at(t(19))?.available).toBe(true);
+    expect(planGuestBooking({ settings: ny, floor: FLOOR, holds: [] }, guest({ start: t(19, 30) }), friday6pmNY, ids).status).toBe('confirmed');
+  });
+
+  it('refuses a time that has already passed in Taipei, though it is only noon on the UTC server', () => {
+    expectError(() => planGuestBooking({ settings: taipei, floor: FLOOR, holds: [] }, guest({ start: t(19) }), friday8pmTaipei, ids), 'invalid', 'start');
+    const h = house(taipei);
+    const b = h.book({ start: t(19) }, new Date('2026-12-04T03:00:00Z')); // booked at 11:00 Taipei
+    expectError(() => planGuestCancel(b, friday8pmTaipei, 'Asia/Taipei'), 'invalid'); // the dinner has started
+  });
+
+  it('gives the table back when a party leaves early, measured on the restaurant’s clock', () => {
+    const h = house(taipei);
+    const b = h.book({ start: t(19) }, new Date('2026-12-04T03:00:00Z'));
+    const seated = planAdminUpdate(h.ctx(), b, { status: 'seated' }, new Date('2026-12-04T11:00:00Z'));
+    // Left at 19:45 Taipei after 45 minutes of a 90-minute booking.
+    const done = planAdminUpdate(h.ctx(), seated, { status: 'completed' }, new Date('2026-12-04T11:45:00Z'));
+    expect(done.duration).toBe(45);
+  });
+
+  it('knows which day it is around midnight and across a daylight-saving change', () => {
+    expect(clock(new Date('2026-12-05T04:30:00Z'), 'America/New_York')).toEqual({ date: '2026-12-04', minutes: t(23, 30) });
+    expect(clock(new Date('2026-12-04T16:30:00Z'), 'Asia/Taipei')).toEqual({ date: '2026-12-05', minutes: t(0, 30) });
+    // 8 March 2026: New York moves to summer time at 2 AM, so 12:00 UTC is 8 AM, not 7.
+    expect(clock(new Date('2026-03-08T12:00:00Z'), 'America/New_York').minutes).toBe(t(8));
   });
 });

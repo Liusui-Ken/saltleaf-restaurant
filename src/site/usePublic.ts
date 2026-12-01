@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Ctx } from '../lib/engine.ts';
-import { addDays, dateKey } from '../lib/time.ts';
+import { addDays, clock } from '../lib/time.ts';
 import { errText, store } from '../util.ts';
 
 /** Settings, floor plan and the anonymous "which tables are taken" list for the booking window. */
@@ -11,7 +11,7 @@ export function usePublic() {
   const load = useCallback(async () => {
     try {
       const info = await store.info();
-      const today = dateKey(new Date());
+      const today = clock(new Date(), info.settings.timeZone).date;
       const holds = await store.holds(today, addDays(today, info.settings.bookingWindowDays));
       setCtx({ settings: info.settings, floor: info.floor, holds });
       setError(null);

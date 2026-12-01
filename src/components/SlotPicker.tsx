@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { dateState, dayLoad, daySlots, nextOpenDays, type Ctx } from '../lib/engine.ts';
-import { addDays, dateKey, fmtDate, fmtTime, parseDate } from '../lib/time.ts';
+import { addDays, clock, fmtDate, fmtTime, parseDate } from '../lib/time.ts';
 import { AREA_LABEL, AREAS, type Area } from '../lib/types.ts';
 
 export interface Pick {
@@ -31,7 +31,7 @@ export function SlotPicker({
   onCall?: () => void;
 }) {
   const s = ctx.settings;
-  const today = dateKey(now);
+  const today = clock(now, s.timeZone).date;
   const days = useMemo(() => Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i)), [today]);
   const slots = daySlots(ctx, value.date, value.party, value.area, now, ignoreId);
   const services = [...new Set(slots.map((x) => x.service))];
