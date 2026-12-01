@@ -228,7 +228,7 @@ export function Book({ route }: { route: Route }) {
                     {err('phone') && <span className="err">{err('phone')}</span>}
                   </label>
                   <label className="field full">
-                    <span>Email · your confirmation and booking code go here</span>
+                    <span>Email · with your booking code, it lets you change or cancel online</span>
                     <input type="email" autoComplete="email" value={form.email} aria-invalid={!!err('email')} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                     {err('email') && <span className="err">{err('email')}</span>}
                   </label>
@@ -304,7 +304,7 @@ function Confirmation({ b }: { b: Booking }) {
           </span>
           <h1>You’re booked, {b.name.split(' ')[0]}!</h1>
           <p className="muted" style={{ margin: '6px 0 0' }}>
-            A confirmation is on its way to {b.email}. Your booking code:
+            Keep this booking code. Together with {b.email}, it lets you change or cancel online:
           </p>
           <div className="code" aria-label={`Booking code ${b.code.split('').join(' ')}`}>
             {b.code}
@@ -342,7 +342,7 @@ function Confirmation({ b }: { b: Booking }) {
           </div>
           {store.mode === 'demo' && (
             <p className="fine">
-              Demo: no email is really sent. Open <a href={href('/admin')}>the staff screen</a> (password “demo”) to see this booking arrive.
+              Demo: open <a href={href('/admin')}>the staff screen</a> (password “demo”) to see this booking arrive.
             </p>
           )}
         </div>

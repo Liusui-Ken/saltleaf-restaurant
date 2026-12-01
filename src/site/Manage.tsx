@@ -52,7 +52,7 @@ export function Manage({ route }: { route: Route }) {
           <div className="book-head">
             <h1>Your booking</h1>
             <p className="muted" style={{ margin: '4px 0 0' }}>
-              Enter the code from your confirmation and the email you booked with.
+              Enter the booking code you were shown when you booked, and the email you booked with.
             </p>
           </div>
           {!b && (
