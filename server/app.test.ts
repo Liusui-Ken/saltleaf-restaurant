@@ -1,10 +1,12 @@
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
+import { backup } from './backup.ts';
 
 // The real HTTP server on a random port with an in-memory database.
 const NOW = new Date(2026, 10, 30, 10, 0);
@@ -192,5 +194,39 @@ describe('real-life server situations', () => {
     } finally {
       third.stop();
     }
+  });
+});
+
+describe('backups', () => {
+  it('a backup taken while the server is running includes the booking made a moment ago', async () => {
+    // Why: copying the database file by hand while the server runs can miss recent bookings; the
+    // backup command must not.
+    const dir = mkdtempSync(join(tmpdir(), 'saltleaf-'));
+    const dbPath = join(dir, 'live.db');
+    const s = await start({ dbPath, adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      const made = (await s.req('POST', '/api/bookings', guest)).data;
+      const out = backup(dbPath, join(dir, 'backups'), NOW);
+      const copy = new DatabaseSync(out, { readOnly: true });
+      expect(copy.prepare('SELECT code FROM bookings').all().map((r) => r.code)).toContain(made.code);
+      copy.close();
+    } finally {
+      s.stop();
+    }
+  });
+
+  it('keeps only the newest backups and never deletes other files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'saltleaf-'));
+    const dbPath = join(dir, 'live.db');
+    new DatabaseSync(dbPath).close();
+    const bk = join(dir, 'backups');
+    mkdirSync(bk);
+    writeFileSync(join(bk, 'my-notes.txt'), 'keep me');
+    writeFileSync(join(bk, 'saltleaf-before-move.db'), 'a copy the owner made by hand');
+    for (let i = 0; i < 5; i++) backup(dbPath, bk, new Date(2026, 11, 1 + i, 3, 0), 3);
+    backup(dbPath, bk, new Date(2026, 11, 5, 3, 0), 3); // same minute twice: a second file, not an overwrite
+    expect(new Set(readdirSync(bk))).toEqual(
+      new Set(['my-notes.txt', 'saltleaf-before-move.db', 'saltleaf-2026-12-04-0300.db', 'saltleaf-2026-12-05-0300.db', 'saltleaf-2026-12-05-0300-2.db']),
+    );
   });
 });

@@ -10,7 +10,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "server": "node --disable-warning=ExperimentalWarning server/index.ts"
+    "server": "node --disable-warning=ExperimentalWarning server/index.ts",
+    "backup": "node --disable-warning=ExperimentalWarning server/backup.ts"
   },
   "dependencies": {
     "react": "19.3.1",

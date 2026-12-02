@@ -82,6 +82,8 @@ ADMIN_PASSWORD='choose-a-long-one' RESTAURANT_TZ=America/New_York npm run server
 | `CORS_ORIGIN` | Only if the site is hosted on a different domain from the API. |
 | `TRUST_PROXY` | Set to `1` when the host puts a proxy or load balancer in front (most do), so rate limits apply per guest. |
 
+**Backups.** `npm run backup` saves a snapshot to `backups/` (safe while the server is running; keeps the newest 30). Run it daily from the host's scheduler, and copy `backups/` somewhere else now and then. Don't copy `saltleaf.db` by hand while the server runs: the latest bookings may not be in that file yet. To restore, stop the server and put a backup in place of `saltleaf.db`.
+
 API: `GET /api/info`, `GET /api/holds`, `POST /api/bookings`, `POST /api/bookings/find|cancel|change`, `POST /api/admin/login`, `GET|POST /api/admin/bookings`, `PATCH /api/admin/bookings/:id`, `PUT /api/admin/settings`.
 
 ## Making it yours
