@@ -51,13 +51,18 @@ function TablePicker({ ctx, date, start, party, ignoreId, value, onChange }: { c
   );
 }
 
+const formOf = (b: Booking) => ({ date: b.date, time: hhmm(b.start), party: b.party, tableIds: b.tableIds, notes: b.notes });
+
 export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ctx; onClose: () => void; onSaved: (b: Booking) => void }) {
   useEscape(onClose);
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState(false);
-  const [f, setF] = useState({ date: b.date, time: hhmm(b.start), party: b.party, tableIds: b.tableIds, notes: b.notes });
+  const [f, setF] = useState(() => formOf(b));
+  // What the form showed when staff opened it. Saving sends only fields that differ from this,
+  // not from `b`: the screen refreshes every 30 s, so `b` may already hold a guest's newer change.
+  const [base, setBase] = useState(() => formOf(b));
 
   // Opening a different booking resets the form.
   const [shownId, setShownId] = useState(b.id);
@@ -65,8 +70,14 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
     setShownId(b.id);
     setEdit(false);
     setError(null);
-    setF({ date: b.date, time: hhmm(b.start), party: b.party, tableIds: b.tableIds, notes: b.notes });
+    setF(formOf(b));
+    setBase(formOf(b));
   }
+  const openEdit = () => {
+    setF(formOf(b));
+    setBase(formOf(b));
+    setEdit(true);
+  };
 
   const run = async (patch: Parameters<typeof store.update>[1]) => {
     setBusy(true);
@@ -134,7 +145,7 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
         <div className="divider" />
         {!edit ? (
           <div>
-            <button className="btn" onClick={() => setEdit(true)}>
+            <button className="btn" onClick={openEdit}>
               Change time, guests or table
             </button>
           </div>
@@ -144,15 +155,15 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
             onSubmit={(e) => {
               e.preventDefault();
               if (start === null) return setError('Enter a time like 19:30.');
-              // Send only what staff changed. The copy on this screen may be older than the booking
-              // (the guest may have moved it since), and resending the old time would undo that.
-              const sameTables = f.tableIds.length === b.tableIds.length && f.tableIds.every((t) => b.tableIds.includes(t));
+              // Send only what staff changed. The booking may have moved since the form opened
+              // (a guest's own change), and resending the old time would undo that.
+              const sameTables = f.tableIds.length === base.tableIds.length && f.tableIds.every((t) => base.tableIds.includes(t));
               void run({
-                date: f.date !== b.date ? f.date : undefined,
-                start: start !== b.start ? start : undefined,
-                party: f.party !== b.party ? f.party : undefined,
+                date: f.date !== base.date ? f.date : undefined,
+                start: f.time !== base.time ? start : undefined,
+                party: f.party !== base.party ? f.party : undefined,
                 tableIds: f.tableIds.length && !sameTables ? f.tableIds : undefined,
-                notes: f.notes !== b.notes ? f.notes : undefined,
+                notes: f.notes !== base.notes ? f.notes : undefined,
               });
             }}
           >
