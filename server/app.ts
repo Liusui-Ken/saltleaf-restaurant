@@ -88,10 +88,11 @@ export function createApp(opts: AppOptions) {
     );
     CREATE INDEX IF NOT EXISTS bookings_date ON bookings (date);
   `);
-  // Databases made before staff notes were split from guest requests get the column; old notes stay
-  // where they were (we can't tell who wrote them).
+  // Databases made before staff notes were split from guest requests get the column. The old notes
+  // move to the staff side: staff wrote remarks into that one shared box, and we can't tell them
+  // from what the guest asked for, so the guest no longer sees them. Staff still see everything.
   if (!(db.prepare('PRAGMA table_info(bookings)').all() as { name: string }[]).some((c) => c.name === 'staff_notes')) {
-    db.exec("ALTER TABLE bookings ADD COLUMN staff_notes TEXT NOT NULL DEFAULT ''");
+    db.exec("BEGIN; ALTER TABLE bookings ADD COLUMN staff_notes TEXT NOT NULL DEFAULT ''; UPDATE bookings SET staff_notes = notes, notes = ''; COMMIT;");
   }
   db.prepare('INSERT OR IGNORE INTO settings (id, json) VALUES (1, ?)').run(JSON.stringify(DEFAULT_SETTINGS));
 

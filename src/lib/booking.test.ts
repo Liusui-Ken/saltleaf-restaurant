@@ -416,6 +416,42 @@ describe('reviewer findings, 2026-12-02', () => {
     expect(() => planAdminCreate(h.ctx(), { ...walkIn, date: FRI, start: t(18, 45), tableIds: ['W1'], status: 'confirmed' }, at, ids)).toThrow(BookingError);
   });
 
+  it('undoing "Mark left" after someone else took the table says so instead of moving the party on screen', () => {
+    // Why: the party is still physically at W1; quietly showing them at W2 blocks W2 for 90 minutes
+    // while the real W2 is free, and staff never learn the floor plan is wrong.
+    const h = house();
+    const at = new Date(2026, 11, 4, 18, 30);
+    const sat = planAdminCreate(h.ctx(), { ...walkIn, date: FRI, start: t(18), tableIds: ['W1'], status: 'seated' }, at, ids);
+    h.bookings.push(sat);
+    const left = planAdminUpdate(h.ctx(), sat, { status: 'completed' }, at);
+    h.replace(left);
+    h.bookings.push(planAdminCreate(h.ctx(), { ...walkIn, date: FRI, start: t(18, 30), tableIds: ['W1'], status: 'seated' }, at, { id: () => 'b_next', code: () => 'NEXT01' }));
+    expectError(() => planAdminUpdate(h.ctx(), left, { status: 'seated' }, at), 'unavailable', 'tableIds');
+    expect(() => planAdminUpdate(h.ctx(), left, { status: 'seated' }, at)).toThrow(/W1 is taken.*Change time, guests or table/);
+    // The way out the message gives: move them to the table they're really at, then seat them.
+    const moved = planAdminUpdate(h.ctx(), left, { tableIds: ['W2'] }, at);
+    h.replace(moved);
+    const back = planAdminUpdate(h.ctx(), moved, { status: 'seated' }, at);
+    expect(back.tableIds).toEqual(['W2']);
+  });
+
+  it('choosing Auto for a booking on a big table moves it to the best-fitting free table', () => {
+    // Why: staff picked Auto to free the six-top, saw "saved", and the couple stayed on D6.
+    const h = house();
+    const b = h.book({ party: 2 });
+    const onBig = planAdminUpdate(h.ctx(), b, { tableIds: ['D6'] }, NOW);
+    h.replace(onBig);
+    const auto = planAdminUpdate(h.ctx(), onBig, { tableIds: [] }, NOW);
+    expect(auto.tableIds).not.toContain('D6');
+    expect(auto.tableIds).toHaveLength(1);
+  });
+
+  it('a guest request with tables in the wrong shape is turned away as invalid, not a server error', () => {
+    const h = house();
+    expectError(() => planGuestBooking(h.ctx(), guest({ tableIds: { length: 1 } as unknown as string[] }), NOW, ids), 'invalid', 'tableIds');
+    expectError(() => planGuestBooking(h.ctx(), guest({ tableIds: 'W1' as unknown as string[] }), NOW, ids), 'invalid', 'tableIds');
+  });
+
   it('a late dinner cannot run into a table already booked just after midnight', () => {
     // Why: the check only looked back at the day before, so the second booking of the pair went through.
     const h = house();

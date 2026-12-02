@@ -164,7 +164,8 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
                 date: f.date !== base.date ? f.date : undefined,
                 start: f.time !== base.time ? start : undefined,
                 party: f.party !== base.party ? f.party : undefined,
-                tableIds: f.tableIds.length && !sameTables ? f.tableIds : undefined,
+                // No tables picked means Auto: the server picks the best free table.
+                tableIds: sameTables ? undefined : f.tableIds,
                 notes: f.notes !== base.notes ? f.notes : undefined,
                 staffNotes: f.staffNotes !== base.staffNotes ? f.staffNotes : undefined,
               });

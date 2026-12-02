@@ -223,8 +223,9 @@ describe('staff notes stay with the staff', () => {
     }
   });
 
-  it('a database from before the split opens, keeps its bookings and gets an empty staff-notes field', async () => {
-    // Why: a restaurant already running the old version must not lose bookings when it updates.
+  it('a database from before the split keeps its bookings, and the old shared notes move to the staff side', async () => {
+    // Why: a restaurant already running the old version must not lose bookings when it updates, and
+    // staff wrote remarks into the old shared box ("rude to server") that the guest must not now read.
     const dbPath = join(mkdtempSync(join(tmpdir(), 'saltleaf-')), 'old.db');
     const old = new DatabaseSync(dbPath);
     old.exec(`CREATE TABLE bookings (
@@ -232,14 +233,40 @@ describe('staff notes stay with the staff', () => {
       duration INTEGER NOT NULL, party INTEGER NOT NULL, table_ids TEXT NOT NULL, name TEXT NOT NULL,
       phone TEXT NOT NULL, email TEXT NOT NULL, occasion TEXT NOT NULL, notes TEXT NOT NULL,
       source TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
-    old.prepare(`INSERT INTO bookings VALUES ('b1','OLD123','2026-12-04',1140,90,2,'["W1"]','Ada Park','555 010 1234','ada@example.com','','Window seat','online','confirmed','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`).run();
+    old.prepare(`INSERT INTO bookings VALUES ('b1','OLD123','2026-12-04',1140,90,2,'["W1"]','Ada Park','555 010 1234','ada@example.com','','Complained last time','online','confirmed','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`).run();
     old.close();
     const s = await start({ dbPath, adminPassword: 'pw', secret: 's', now: () => NOW });
     try {
       const token = (await s.req('POST', '/api/admin/login', { password: 'pw' })).data.token;
       const list = (await s.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token)).data as unknown as { code: string; notes: string; staffNotes: string }[];
-      expect(list).toEqual([expect.objectContaining({ code: 'OLD123', notes: 'Window seat', staffNotes: '' })]);
+      expect(list).toEqual([expect.objectContaining({ code: 'OLD123', notes: '', staffNotes: 'Complained last time' })]);
+      const seen = await s.req('POST', '/api/bookings/find', { code: 'OLD123', email: 'ada@example.com' });
+      expect(seen.status).toBe(200);
+      expect(JSON.stringify(seen.data)).not.toMatch(/Complained/);
       expect((await s.req('POST', '/api/bookings', { ...guest, tableIds: ['W2'] })).status).toBe(200);
+    } finally {
+      s.stop();
+    }
+  });
+  it('a restart after the update does not move notes a second time', async () => {
+    // Why: the move runs once, when the column is added; after that, guest requests are guest requests.
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'saltleaf-')), 'new.db');
+    const s1 = await start({ dbPath, adminPassword: 'pw', secret: 's', now: () => NOW });
+    const made = (await s1.req('POST', '/api/bookings', { ...guest, notes: 'One vegetarian' })).data;
+    s1.stop();
+    const s2 = await start({ dbPath, adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      const seen = await s2.req('POST', '/api/bookings/find', { code: made.code, email: guest.email });
+      expect(seen.data.notes).toBe('One vegetarian');
+    } finally {
+      s2.stop();
+    }
+  });
+
+  it('tables sent in the wrong shape get a 400, not a server error', async () => {
+    const s = await start({ dbPath: ':memory:', adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      for (const tableIds of [{ length: 1 }, 'W1', [1]]) expect((await s.req('POST', '/api/bookings', { ...guest, tableIds })).status, JSON.stringify(tableIds)).toBe(400);
     } finally {
       s.stop();
     }

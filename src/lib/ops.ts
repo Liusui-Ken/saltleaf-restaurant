@@ -88,6 +88,9 @@ export function planGuestBooking(ctx: Ctx, input: GuestInput, now: Date, ids = {
   const area = input.area === 'any' || AREAS.includes(input.area) ? input.area : 'any';
   if (area !== 'any' && ctx.settings.closedAreas.includes(area)) throw new BookingError('invalid', 'That area is closed for now.', 'area');
 
+  if (input.tableIds != null && (!Array.isArray(input.tableIds) || !input.tableIds.every((t) => typeof t === 'string'))) {
+    throw new BookingError('invalid', 'Pick a table from the list.', 'tableIds');
+  }
   let tableIds: string[];
   if (input.tableIds?.length) {
     const opt = options(ctx, input.date, input.start, input.party).find((o) => sameSet(o.tableIds, input.tableIds));
@@ -276,6 +279,12 @@ export function planAdminUpdate(ctx: Ctx, b: Booking, patch: AdminPatch, now: Da
       next.tableIds = staffTables(ctx, next.date, next.start, next.party, next.duration, wanted, b.id);
     } catch (e) {
       if (patch.tableIds !== undefined) throw e;
+      // Undoing "Mark left" puts the party back where they are sitting. If someone else has that
+      // table now, say so: moving them on screen without a word puts the floor plan out of step.
+      // (A restored reservation is for a time, not a table, so it may go to another free one.)
+      if (!moved && next.status === 'seated' && e instanceof BookingError) {
+        throw new BookingError(e.code, `${e.message} Pick another table with “Change time, guests or table” first, then seat them.`, 'tableIds');
+      }
       next.tableIds = staffTables(ctx, next.date, next.start, next.party, next.duration, [], b.id);
     }
   }
