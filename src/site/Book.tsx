@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FloorPlan } from '../components/FloorPlan.tsx';
 import { SlotPicker, type Pick } from '../components/SlotPicker.tsx';
 import { RESTAURANT } from '../lib/config.ts';
-import { dateState, freeTables, options, turnTime } from '../lib/engine.ts';
+import { dateState, freeTables, onlinePartyLimit, options, turnTime } from '../lib/engine.ts';
 import { bookingIcs } from '../lib/ics.ts';
 import { addDays, dateKey, fmtDate, fmtTime, isDateKey } from '../lib/time.ts';
 import { AREA_LABEL, BookingError, type Booking, type Occasion } from '../lib/types.ts';
@@ -53,8 +53,8 @@ export function Book({ route }: { route: Route }) {
         }
       }
     }
-    if (pick.party > ctx.settings.maxOnlineParty) {
-      next.party = ctx.settings.maxOnlineParty;
+    if (pick.party > onlinePartyLimit(ctx)) {
+      next.party = onlinePartyLimit(ctx);
       setCallUs(true);
     }
     setPick(next);
@@ -136,7 +136,7 @@ export function Book({ route }: { route: Route }) {
                 {callUs && (
                   <div className="banner info" style={{ marginBottom: 12 }}>
                     <span>
-                      For {ctx.settings.maxOnlineParty + 1} or more guests, please call <a href={`tel:${RESTAURANT.phone.replace(/\D/g, '')}`}>{RESTAURANT.phone}</a> so we can set up the room for you.
+                      For {onlinePartyLimit(ctx) + 1} or more guests, please call <a href={`tel:${RESTAURANT.phone.replace(/\D/g, '')}`}>{RESTAURANT.phone}</a> so we can set up the room for you.
                     </span>
                     <button className="icon-btn" style={{ marginLeft: 'auto' }} aria-label="Dismiss" onClick={() => setCallUs(false)}>
                       <Icon name="close" />

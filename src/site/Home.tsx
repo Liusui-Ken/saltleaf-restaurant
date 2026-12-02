@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RESTAURANT } from '../lib/config.ts';
+import { onlinePartyLimit } from '../lib/engine.ts';
 import { addDays, clock, dayName, fmtDate, fmtTime, weekday } from '../lib/time.ts';
 import { go, useNow } from '../util.ts';
 import { SiteShell } from './SiteShell.tsx';
@@ -85,7 +86,7 @@ export function Home() {
   const [party, setParty] = useState(2);
   const [picked, setDate] = useState<string>();
   const date = picked ?? today;
-  const max = ctx?.settings.maxOnlineParty ?? 8;
+  const max = ctx ? onlinePartyLimit(ctx) : 8;
 
   return (
     <SiteShell home>

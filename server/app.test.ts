@@ -197,6 +197,49 @@ describe('real-life server situations', () => {
   });
 });
 
+describe('minor reviewer findings, 2026-12-02', () => {
+  it('changing the staff password signs out everyone who signed in with the old one', async () => {
+    // Why: you change the password because someone left or it leaked; their sign-in must stop working now, not in 12 hours.
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'saltleaf-')), 'test.db');
+    const first = await start({ dbPath, adminPassword: 'old password', secret: 'kept', now: () => NOW });
+    const token = (await first.req('POST', '/api/admin/login', { password: 'old password' })).data.token;
+    first.stop();
+    const second = await start({ dbPath, adminPassword: 'new password', secret: 'kept', now: () => NOW });
+    try {
+      expect((await second.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token)).status).toBe(401);
+      const fresh = (await second.req('POST', '/api/admin/login', { password: 'new password' })).data.token;
+      expect((await second.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, fresh)).status).toBe(200);
+    } finally {
+      second.stop();
+    }
+  });
+
+  it('wrongly shaped requests get a 400 saying what to fix, not a server error', async () => {
+    // Why: a 500 reads as "the system is down" in logs and to the person calling the API.
+    const s = await start({ dbPath: ':memory:', adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      const token = (await s.req('POST', '/api/admin/login', { password: 'pw' })).data.token;
+      const made = (await s.req('POST', '/api/bookings', guest)).data;
+      const settings = (await s.req('GET', '/api/info')).data.settings;
+      const tries: [string, string, unknown, string?][] = [
+        ['POST', '/api/bookings', { ...guest, date: null }],
+        ['POST', '/api/bookings', { ...guest, date: 20261204 }],
+        ['POST', '/api/admin/bookings', { ...guest, source: 'phone', tableIds: 'W2' }, token],
+        ['PATCH', `/api/admin/bookings/${made.id}`, { tableIds: 'W2' }, token],
+        ['PATCH', `/api/admin/bookings/${made.id}`, { date: true }, token],
+        ['PATCH', `/api/admin/bookings/${made.id}`, { party: {} }, token],
+        ['PUT', '/api/admin/settings', { ...settings, closedAreas: 'patio' }, token],
+        ['PUT', '/api/admin/settings', { ...settings, turnTimes: [] }, token],
+      ];
+      for (const [m, p, body, tok] of tries) expect([m, p, JSON.stringify(body).slice(0, 60), (await s.req(m, p, body, tok)).status]).toEqual([m, p, JSON.stringify(body).slice(0, 60), 400]);
+      // …and the restaurant still takes bookings afterwards.
+      expect((await s.req('POST', '/api/bookings', { ...guest, start: 20 * 60, tableIds: [] })).status).toBe(200);
+    } finally {
+      s.stop();
+    }
+  });
+});
+
 describe('backups', () => {
   it('a backup taken while the server is running includes the booking made a moment ago', async () => {
     // Why: copying the database file by hand while the server runs can miss recent bookings; the

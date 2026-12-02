@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, FLOOR } from './config.ts';
-import { bestOption, daySlots, freeTables, nextOpenDays, options, strandedBookings, type Ctx } from './engine.ts';
+import { bestOption, daySlots, freeTables, nextOpenDays, onlinePartyLimit, options, strandedBookings, type Ctx } from './engine.ts';
 import { bookingIcs } from './ics.ts';
 import { LocalStore } from './local-store.ts';
 import { holdsOf, makeCode, makeId, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from './ops.ts';
@@ -441,5 +441,38 @@ describe('reviewer findings, 2026-12-02', () => {
     expect(slot?.available).toBe(false);
     // …while a table two days away is fine.
     expect(() => h.book({ date: '2026-12-06', start: t(11, 30) }, friEvening)).not.toThrow();
+  });
+});
+
+describe('reviewer findings (minor), 2026-12-02', () => {
+  it('a party bigger than any table is told to call, even when the online limit is set higher', () => {
+    // Why: with the limit at 20 and the biggest group of tables seating 8, a party of 12 saw
+    // "that table was just booked by someone else" — they would keep retrying instead of calling.
+    const settings = { ...DEFAULT_SETTINGS, maxOnlineParty: 20 };
+    const h = house(settings);
+    const biggest = Math.max(...FLOOR.tables.map((x) => x.seats), ...FLOOR.joins.map((j) => j.seats));
+    expect(onlinePartyLimit(h.ctx())).toBe(biggest);
+    expectError(() => h.book({ party: biggest + 1 }), 'invalid', 'party');
+    expect(() => h.book({ party: biggest })).not.toThrow();
+  });
+
+  it('settings with no table times, or lists that are not lists, are refused instead of saved', () => {
+    // Why: saving an empty table-time list made every booking afterwards fail with a server error.
+    expectError(() => validateSettings({ ...DEFAULT_SETTINGS, turnTimes: [] }), 'invalid');
+    expectError(() => validateSettings({ ...DEFAULT_SETTINGS, turnTimes: [null as never] }), 'invalid');
+    expectError(() => validateSettings({ ...DEFAULT_SETTINGS, closedDates: 'x' as never }), 'invalid');
+    expectError(() => validateSettings({ ...DEFAULT_SETTINGS, closedAreas: 'x' as never }), 'invalid');
+    expectError(() => validateSettings({ ...DEFAULT_SETTINGS, week: [[], [], [], [], [], [], [null as never]] }), 'invalid');
+    expect(validateSettings(DEFAULT_SETTINGS).turnTimes.length).toBe(DEFAULT_SETTINGS.turnTimes.length);
+  });
+
+  it('staff cannot move a booking to a time or party size that does not exist', () => {
+    // Why: start 5000 or party 2.5 was saved as is, and the booking then broke the timeline.
+    const h = house();
+    const b = h.book();
+    for (const start of [5000, -300, '19:00' as never, 19.5 * 60 + 0.5]) expectError(() => planAdminUpdate(h.ctx(), b, { start }, NOW), 'invalid', 'start');
+    expectError(() => planAdminUpdate(h.ctx(), b, { party: 2.5 }, NOW), 'invalid', 'party');
+    expectError(() => planAdminUpdate(h.ctx(), b, { tableIds: 'W1' as never }, NOW), 'invalid', 'tableIds');
+    expect(planAdminUpdate(h.ctx(), b, { start: t(20) }, NOW).start).toBe(t(20));
   });
 });

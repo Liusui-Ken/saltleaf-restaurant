@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { dateState, dayLoad, daySlots, nextOpenDays, type Ctx } from '../lib/engine.ts';
+import { dateState, dayLoad, daySlots, nextOpenDays, onlinePartyLimit, type Ctx } from '../lib/engine.ts';
 import { addDays, clock, fmtDate, fmtTime, parseDate } from '../lib/time.ts';
 import { AREA_LABEL, AREAS, type Area } from '../lib/types.ts';
 
@@ -31,6 +31,7 @@ export function SlotPicker({
   onCall?: () => void;
 }) {
   const s = ctx.settings;
+  const limit = onlinePartyLimit(ctx);
   const today = clock(now, s.timeZone).date;
   const days = useMemo(() => Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i)), [today]);
   const slots = daySlots(ctx, value.date, value.party, value.area, now, ignoreId);
@@ -45,14 +46,14 @@ export function SlotPicker({
     <div>
       <div className="label" id="party-label">Guests</div>
       <div className="chips" role="group" aria-labelledby="party-label">
-        {Array.from({ length: s.maxOnlineParty }, (_, i) => i + 1).map((n) => (
+        {Array.from({ length: limit }, (_, i) => i + 1).map((n) => (
           <button key={n} className="chip" aria-pressed={value.party === n} onClick={() => set({ party: n })}>
             {n}
           </button>
         ))}
         {onCall && (
           <button className="chip" onClick={onCall}>
-            {s.maxOnlineParty + 1}+
+            {limit + 1}+
           </button>
         )}
       </div>

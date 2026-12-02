@@ -116,6 +116,19 @@ export function options(
   return out.sort((a, b) => a.seats - b.seats || a.tableIds.length - b.tableIds.length);
 }
 
+/**
+ * The largest party guests can book online: the setting, but never more than the biggest open table
+ * or pushed-together group, so a party nothing can seat is told to call rather than "fully booked".
+ */
+export function onlinePartyLimit(ctx: Ctx): number {
+  const open = (id: string) => {
+    const t = ctx.floor.tables.find((x) => x.id === id);
+    return !!t && !ctx.settings.closedAreas.includes(t.area);
+  };
+  const seats = [...ctx.floor.tables.filter((t) => open(t.id)).map((t) => t.seats), ...ctx.floor.joins.filter((j) => j.tables.every(open)).map((j) => j.seats)];
+  return Math.min(ctx.settings.maxOnlineParty, Math.max(0, ...seats));
+}
+
 export function bestOption(
   ctx: Ctx,
   date: string,

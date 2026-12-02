@@ -101,6 +101,7 @@ export function createApp(opts: AppOptions) {
   const settings = (): Settings => ({ ...(JSON.parse(String((q.settings.get() as Row).json)) as Settings), timeZone: opts.timeZone });
   /** Everything that can collide with a booking on `date`: that day, late tables from the day before, and just-after-midnight tables the day after. */
   const ctxFor = (...dates: string[]): Ctx => {
+    if (!dates.every(isDateKey)) throw new BookingError('invalid', 'Pick a date.', 'date');
     const rows = dates.flatMap((d) => q.around.all(addDays(d, -1), addDays(d, 1)) as Row[]);
     const seen = new Map(rows.map((r) => [String(r.id), fromRow(r)]));
     return { settings: settings(), floor: FLOOR, holds: holdsOf([...seen.values()]) };
@@ -139,7 +140,10 @@ export function createApp(opts: AppOptions) {
   };
 
   // ---------- admin tokens ----------
-  const sign = (payload: string) => createHmac('sha256', secret).update(payload).digest('base64url');
+  // The password is part of the signature, so changing ADMIN_PASSWORD signs everyone out at once
+  // (someone who left, or a leaked password, must not keep a working sign-in for 12 hours).
+  const sign = (payload: string) => createHmac('sha256', secret).update(`${opts.adminPassword}
+${payload}`).digest('base64url');
   const issueToken = () => {
     const exp = String(now().getTime() + 12 * 3600_000);
     return `${exp}.${sign(exp)}`;

@@ -1,6 +1,6 @@
 // Everything that creates or changes a booking goes through here, in the browser demo and on the
 // server alike, so the rules (and their error messages) are defined exactly once.
-import { bestOption, dateState, freeTables, options, slotStarts, turnTime, type Ctx } from './engine.ts';
+import { bestOption, dateState, freeTables, onlinePartyLimit, options, slotStarts, turnTime, type Ctx } from './engine.ts';
 import { clock, daysBetween, isDateKey } from './time.ts';
 import {
   ACTIVE,
@@ -57,10 +57,12 @@ function checkContact(name: string, phone: string, email: string, required: bool
 }
 
 /** Date, time and party size checks that apply to anything a guest books or moves online. */
-function checkGuestSlot(s: Settings, date: string, start: number, party: number, now: Date) {
+function checkGuestSlot(ctx: Ctx, date: string, start: number, party: number, now: Date) {
+  const s = ctx.settings;
   if (!Number.isInteger(party) || party < 1) throw new BookingError('invalid', 'Choose how many guests.', 'party');
-  if (party > s.maxOnlineParty) {
-    throw new BookingError('invalid', `For ${s.maxOnlineParty + 1} or more guests please call us, so we can set up the room.`, 'party');
+  const limit = onlinePartyLimit(ctx);
+  if (party > limit) {
+    throw new BookingError('invalid', `For ${limit + 1} or more guests please call us, so we can set up the room.`, 'party');
   }
   const st = dateState(s, date, now);
   if (st === 'past') throw new BookingError('invalid', 'That date has passed.', 'date');
@@ -82,7 +84,7 @@ export function planGuestBooking(ctx: Ctx, input: GuestInput, now: Date, ids = {
   const phone = clean(input.phone, 30);
   const email = clean(input.email, 120).toLowerCase();
   checkContact(name, phone, email, true);
-  checkGuestSlot(ctx.settings, input.date, input.start, input.party, now);
+  checkGuestSlot(ctx, input.date, input.start, input.party, now);
   const area = input.area === 'any' || AREAS.includes(input.area) ? input.area : 'any';
   if (area !== 'any' && ctx.settings.closedAreas.includes(area)) throw new BookingError('invalid', 'That area is closed for now.', 'area');
 
@@ -144,7 +146,7 @@ export function planGuestCancel(b: Booking, now: Date, timeZone?: string): Booki
 
 export function planGuestChange(ctx: Ctx, b: Booking, change: { date: string; start: number; party: number }, now: Date): Booking {
   guestEditable(b, now, ctx.settings.timeZone);
-  checkGuestSlot(ctx.settings, change.date, change.start, change.party, now);
+  checkGuestSlot(ctx, change.date, change.start, change.party, now);
   const opts = options(ctx, change.date, change.start, change.party, { ignoreId: b.id });
   // Keep the guest's table if it still works; otherwise the best table, preferring the same area.
   const area = ctx.floor.tables.find((t) => t.id === b.tableIds[0])?.area;
@@ -176,6 +178,7 @@ export const nextStatuses = (b: Booking, now: Date, timeZone?: string) =>
   NEXT[b.status].filter((s) => b.date <= clock(now, timeZone).date || !['seated', 'completed', 'no-show'].includes(s));
 
 function staffTables(ctx: Ctx, date: string, start: number, party: number, duration: number, tableIds: string[], ignoreId?: string): string[] {
+  if (!Array.isArray(tableIds) || !tableIds.every((t) => typeof t === 'string')) throw new BookingError('invalid', 'Pick tables from the list.', 'tableIds');
   if (!tableIds.length) {
     const opt = bestOption(ctx, date, start, party, 'any', { admin: true, ignoreId });
     if (!opt) throw new BookingError('unavailable', 'No table is free for that party at that time.');
@@ -251,14 +254,15 @@ export function planAdminUpdate(ctx: Ctx, b: Booking, patch: AdminPatch, now: Da
     (patch.date !== undefined && patch.date !== b.date) ||
     (patch.start !== undefined && patch.start !== b.start) ||
     (patch.party !== undefined && patch.party !== b.party) ||
-    (patch.tableIds !== undefined && !sameSet(patch.tableIds, b.tableIds));
+    (patch.tableIds !== undefined && (!Array.isArray(patch.tableIds) || !sameSet(patch.tableIds, b.tableIds)));
   const reactivated = !ACTIVE.includes(b.status) && ACTIVE.includes(next.status);
   if (moved || reactivated) {
     next.date = patch.date ?? b.date;
     next.start = patch.start ?? b.start;
     next.party = patch.party ?? b.party;
     if (!isDateKey(next.date)) throw new BookingError('invalid', 'Pick a date.', 'date');
-    if (next.party < 1 || next.party > 30) throw new BookingError('invalid', 'Party size must be 1 to 30.', 'party');
+    if (!Number.isInteger(next.start) || next.start < 0 || next.start >= 1440) throw new BookingError('invalid', 'Pick a time.', 'start');
+    if (!Number.isInteger(next.party) || next.party < 1 || next.party > 30) throw new BookingError('invalid', 'Party size must be 1 to 30.', 'party');
     if (patch.party !== undefined && patch.party !== b.party) next.duration = turnTime(ctx.settings, next.party);
     // Moving keeps the same tables unless staff picked others; if they no longer fit, pick new ones.
     const wanted = patch.tableIds ?? b.tableIds;
@@ -277,9 +281,18 @@ export function validateSettings(s: Settings): Settings {
     if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new BookingError('invalid', `${label} must be between ${lo} and ${hi}.`);
     return v;
   };
+  const list = <T,>(v: T[], label: string): T[] => {
+    if (!Array.isArray(v)) throw new BookingError('invalid', `${label} must be a list.`);
+    return v;
+  };
+  const obj = <T,>(v: T, label: string): T => {
+    if (!v || typeof v !== 'object') throw new BookingError('invalid', `${label} is missing.`);
+    return v;
+  };
   if (!Array.isArray(s.week) || s.week.length !== 7) throw new BookingError('invalid', 'Opening hours need all seven days.');
   const week = s.week.map((day) =>
-    day.map((sv) => {
+    list(day, 'Opening hours').map((raw) => {
+      const sv = obj(raw, 'A service');
       const open = num(sv.open, 0, 1439, 'Opening time');
       const last = num(sv.lastSeating, 0, 1439, 'Last seating');
       if (last < open) throw new BookingError('invalid', `${sv.name || 'A service'}: last seating is before opening.`);
@@ -293,13 +306,18 @@ export function validateSettings(s: Settings): Settings {
     }
   }
   const slot = num(s.slotMinutes, 5, 60, 'Slot length');
+  // Every booking looks up how long its party keeps the table; with no table times nothing can be booked.
+  if (!list(s.turnTimes, 'Table times').length) throw new BookingError('invalid', 'Keep at least one table time.');
   return {
     week: week.map((d) => [...d].sort((a, b) => a.open - b.open)),
-    closedDates: [...new Set(s.closedDates.filter(isDateKey))].sort(),
-    closedAreas: s.closedAreas.filter((a) => AREAS.includes(a)),
+    closedDates: [...new Set(list(s.closedDates, 'Closed dates').filter(isDateKey))].sort(),
+    closedAreas: list(s.closedAreas, 'Closed areas').filter((a) => AREAS.includes(a)),
     slotMinutes: slot,
     bufferMinutes: num(s.bufferMinutes, 0, 60, 'Buffer'),
-    turnTimes: s.turnTimes.map((t) => ({ upTo: num(t.upTo, 1, 99, 'Party size'), minutes: num(t.minutes, 30, 300, 'Turn time') })),
+    turnTimes: list(s.turnTimes, 'Table times').map((raw) => {
+      const t = obj(raw, 'A table time');
+      return { upTo: num(t.upTo, 1, 99, 'Party size'), minutes: num(t.minutes, 30, 300, 'Turn time') };
+    }),
     maxOnlineParty: num(s.maxOnlineParty, 1, 20, 'Largest online party'),
     leadMinutes: num(s.leadMinutes, 0, 1440, 'Booking cut-off'),
     bookingWindowDays: num(s.bookingWindowDays, 1, 365, 'Booking window'),
