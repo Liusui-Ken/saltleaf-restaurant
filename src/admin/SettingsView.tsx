@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { strandedBookings } from '../lib/engine.ts';
-import { addDays, clock, dateKey, dayName, fmtDate, hhmm, parseHhmm } from '../lib/time.ts';
+import { addDays, clock, dayName, fmtDate, hhmm, parseHhmm } from '../lib/time.ts';
 import { AREA_LABEL, AREAS, type Booking, type Settings } from '../lib/types.ts';
 import { Icon } from '../shared.tsx';
 import { errText, store } from '../util.ts';
@@ -12,7 +12,7 @@ export function SettingsView({ settings, onSaved, onReset }: { settings: Setting
   const [week, setWeek] = useState<Svc[][]>(() => settings.week.map((d) => d.map((s) => ({ name: s.name, open: hhmm(s.open), last: hhmm(s.lastSeating) }))));
   const [s, setS] = useState(settings);
   const [newClosed, setNewClosed] = useState('');
-  const [today] = useState(() => dateKey(new Date()));
+  const [today] = useState(() => clock(new Date(), settings.timeZone).date);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);

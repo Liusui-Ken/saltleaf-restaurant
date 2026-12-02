@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RESTAURANT } from '../lib/config.ts';
-import { addDays, dateKey, dayName, fmtDate, fmtTime } from '../lib/time.ts';
+import { addDays, clock, dayName, fmtDate, fmtTime, weekday } from '../lib/time.ts';
 import { go, useNow } from '../util.ts';
 import { SiteShell } from './SiteShell.tsx';
 import { usePublic } from './usePublic.ts';
@@ -80,9 +80,11 @@ export function Home() {
   const { ctx } = usePublic();
   const [course, setCourse] = useState<Course>('Small plates');
   const now = useNow(60_000);
-  const today = dateKey(now);
+  // The restaurant's today, not the visitor's: a guest abroad may already be on tomorrow.
+  const today = clock(now, ctx?.settings.timeZone).date;
   const [party, setParty] = useState(2);
-  const [date, setDate] = useState(today);
+  const [picked, setDate] = useState<string>();
+  const date = picked ?? today;
   const max = ctx?.settings.maxOnlineParty ?? 8;
 
   return (
@@ -198,7 +200,7 @@ export function Home() {
                 {[1, 2, 3, 4, 5, 6, 0].map((d) => {
                   const svs = ctx?.settings.week[d] ?? [];
                   return (
-                    <tr key={d} className={now.getDay() === d ? 'today' : undefined}>
+                    <tr key={d} className={weekday(today) === d ? 'today' : undefined}>
                       <td>{dayName(d, true)}</td>
                       <td>{svs.length ? svs.map((s) => `${fmtTime(s.open)} – ${fmtTime(s.lastSeating)}`).join(', ') : 'Closed'}</td>
                     </tr>
