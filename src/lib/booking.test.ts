@@ -398,3 +398,48 @@ describe('the restaurant’s clock, not the computer’s', () => {
     expect(clock(new Date('2026-03-08T12:00:00Z'), 'America/New_York').minutes).toBe(t(8));
   });
 });
+
+describe('reviewer findings, 2026-12-02', () => {
+  const walkIn = { party: 2, name: '', phone: '', email: '', occasion: '' as const, notes: '', source: 'walk-in' as const };
+
+  it('undoing "Mark left" gives the table time back, so the table cannot be booked while the party is still there', () => {
+    // Why: a waiter taps "Mark left" by mistake and then undoes it; the table must not look free.
+    const h = house();
+    const at = new Date(2026, 11, 4, 18, 30);
+    const sat = planAdminCreate(h.ctx(), { ...walkIn, date: FRI, start: t(18), tableIds: ['W1'], status: 'seated' }, at, ids);
+    h.bookings.push(sat);
+    const left = planAdminUpdate(h.ctx(), sat, { status: 'completed' }, at);
+    h.replace(left);
+    const back = planAdminUpdate(h.ctx(), left, { status: 'seated' }, at);
+    h.replace(back);
+    expect(back.duration).toBe(sat.duration);
+    expect(() => planAdminCreate(h.ctx(), { ...walkIn, date: FRI, start: t(18, 45), tableIds: ['W1'], status: 'confirmed' }, at, ids)).toThrow(BookingError);
+  });
+
+  it('a late dinner cannot run into a table already booked just after midnight', () => {
+    // Why: the check only looked back at the day before, so the second booking of the pair went through.
+    const h = house();
+    const b = h.book();
+    h.replace({ ...b, date: '2026-12-05', start: t(0, 15), tableIds: ['W1'] });
+    expect(freeTables(h.ctx(), FRI, t(23, 30), 90).has('W1')).toBe(false);
+    expect(freeTables(h.ctx(), FRI, t(19), 90).has('W1')).toBe(true);
+  });
+
+  it('a phone booking without an email cannot be looked up with the code alone', () => {
+    const b = { ...house().book(), email: '' };
+    expect(matchesGuest(b, b.code, '')).toBe(false);
+    expect(matchesGuest(b, b.code, '   ')).toBe(false);
+  });
+
+  it('a notice longer than what is left of today also applies to tomorrow', () => {
+    // Why: "one day's notice" (1440 minutes) let a guest book tomorrow morning at 8 pm the night before.
+    const settings = { ...DEFAULT_SETTINGS, leadMinutes: 1440 };
+    const h = house(settings);
+    const friEvening = new Date(2026, 11, 4, 20, 0);
+    expectError(() => h.book({ date: '2026-12-05', start: t(11, 30) }, friEvening), 'invalid', 'start');
+    const slot = daySlots(h.ctx(), '2026-12-05', 2, 'any', friEvening).find((s) => s.start === t(11, 30));
+    expect(slot?.available).toBe(false);
+    // …while a table two days away is fine.
+    expect(() => h.book({ date: '2026-12-06', start: t(11, 30) }, friEvening)).not.toThrow();
+  });
+});

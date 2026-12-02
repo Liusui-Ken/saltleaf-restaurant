@@ -99,9 +99,9 @@ export function createApp(opts: AppOptions) {
   };
 
   const settings = (): Settings => ({ ...(JSON.parse(String((q.settings.get() as Row).json)) as Settings), timeZone: opts.timeZone });
-  /** Everything that can collide with a booking on `date`: that day and late tables from the day before. */
+  /** Everything that can collide with a booking on `date`: that day, late tables from the day before, and just-after-midnight tables the day after. */
   const ctxFor = (...dates: string[]): Ctx => {
-    const rows = dates.flatMap((d) => q.around.all(addDays(d, -1), d) as Row[]);
+    const rows = dates.flatMap((d) => q.around.all(addDays(d, -1), addDays(d, 1)) as Row[]);
     const seen = new Map(rows.map((r) => [String(r.id), fromRow(r)]));
     return { settings: settings(), floor: FLOOR, holds: holdsOf([...seen.values()]) };
   };
@@ -199,7 +199,7 @@ export function createApp(opts: AppOptions) {
       const from = url.searchParams.get('from');
       const to = url.searchParams.get('to');
       if (!isDateKey(from) || !isDateKey(to) || to < from || daysBetween(from, to) > 100) throw new BookingError('invalid', 'Bad date range.');
-      return holdsOf((q.around.all(addDays(from, -1), to) as Row[]).map(fromRow));
+      return holdsOf((q.around.all(addDays(from, -1), addDays(to, 1)) as Row[]).map(fromRow));
     }
     if (m === 'POST' && p === '/api/bookings') {
       const input = (await body(req)) as never as Parameters<typeof planGuestBooking>[1];

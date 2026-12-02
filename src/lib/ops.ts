@@ -1,7 +1,7 @@
 // Everything that creates or changes a booking goes through here, in the browser demo and on the
 // server alike, so the rules (and their error messages) are defined exactly once.
 import { bestOption, dateState, freeTables, options, slotStarts, turnTime, type Ctx } from './engine.ts';
-import { clock, isDateKey } from './time.ts';
+import { clock, daysBetween, isDateKey } from './time.ts';
 import {
   ACTIVE,
   AREAS,
@@ -68,7 +68,9 @@ function checkGuestSlot(s: Settings, date: string, start: number, party: number,
   if (st === 'closed') throw new BookingError('invalid', 'We are closed that day.', 'date');
   if (!slotStarts(s, date).some((x) => x.start === start)) throw new BookingError('invalid', 'That is not one of our booking times.', 'start');
   const here = clock(now, s.timeZone);
-  if (date === here.date && start < here.minutes + s.leadMinutes) {
+  // Minutes from now to the table time, across days: a notice longer than what's left of today
+  // (one day's notice) also applies to tomorrow's early tables.
+  if (daysBetween(here.date, date) * 1440 + start < here.minutes + s.leadMinutes) {
     throw new BookingError('invalid', `Online bookings close ${s.leadMinutes} minutes before the table time. Please call us.`, 'start');
   }
 }
@@ -117,7 +119,9 @@ export function planGuestBooking(ctx: Ctx, input: GuestInput, now: Date, ids = {
 
 /** A guest can find their own booking only with both the code and the email it was made with. */
 export function matchesGuest(b: Booking, code: string, email: string): boolean {
-  return b.code === code.trim().toUpperCase() && b.email === email.trim().toLowerCase();
+  // A phone booking with no email must not be found with the code alone.
+  const e = email.trim().toLowerCase();
+  return e !== '' && b.code === code.trim().toUpperCase() && b.email === e;
 }
 
 /** Not yet started, by the restaurant's clock. */
@@ -238,6 +242,9 @@ export function planAdminUpdate(ctx: Ctx, b: Booking, patch: AdminPatch, now: Da
       const sat = here.minutes - b.start;
       if (sat > 0 && sat < b.duration) next.duration = Math.max(ctx.settings.slotMinutes, Math.ceil(sat / 5) * 5);
     }
+    // Undoing "Mark left" (the party is still at the table) gives the full table time back;
+    // otherwise the table looks free while they sit there and can be booked again.
+    if (b.status === 'completed' && patch.status === 'seated') next.duration = Math.max(b.duration, turnTime(ctx.settings, b.party));
   }
 
   const moved =

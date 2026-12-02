@@ -144,7 +144,16 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
             onSubmit={(e) => {
               e.preventDefault();
               if (start === null) return setError('Enter a time like 19:30.');
-              void run({ date: f.date, start, party: f.party, tableIds: f.tableIds.length ? f.tableIds : undefined, notes: f.notes });
+              // Send only what staff changed. The copy on this screen may be older than the booking
+              // (the guest may have moved it since), and resending the old time would undo that.
+              const sameTables = f.tableIds.length === b.tableIds.length && f.tableIds.every((t) => b.tableIds.includes(t));
+              void run({
+                date: f.date !== b.date ? f.date : undefined,
+                start: start !== b.start ? start : undefined,
+                party: f.party !== b.party ? f.party : undefined,
+                tableIds: f.tableIds.length && !sameTables ? f.tableIds : undefined,
+                notes: f.notes !== b.notes ? f.notes : undefined,
+              });
             }}
           >
             <div className="form-grid">

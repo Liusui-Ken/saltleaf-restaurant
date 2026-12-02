@@ -107,6 +107,9 @@ function Desk({ onOut }: { onOut: () => void }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    // Online bookings and guests' own changes arrive while staff have this screen open.
+    const t = setInterval(() => void load(), 30_000);
+    return () => clearInterval(t);
   }, [load]);
 
   const ctx: Ctx | null = useMemo(() => (info ? { settings: info.settings, floor: info.floor, holds: holdsOf(bookings) } : null), [info, bookings]);

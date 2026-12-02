@@ -72,6 +72,14 @@ export function freeTables(ctx: Ctx, date: string, start: number, duration: numb
     const end = h.start + h.duration + buf - 1440;
     if (end > start) for (const id of h.tableIds) free.delete(id);
   }
+  // …and a late dinner tonight must not run into a table booked just after midnight.
+  const next = addDays(date, 1);
+  for (const h of ctx.holds) {
+    if (h.date !== next || h.id === ignoreId || !ACTIVE.includes(h.status)) continue;
+    if (overlaps(start, start + duration + buf, h.start + 1440, h.start + 1440 + h.duration + buf)) {
+      for (const id of h.tableIds) free.delete(id);
+    }
+  }
   return free;
 }
 
@@ -128,7 +136,8 @@ export function daySlots(ctx: Ctx, date: string, party: number, area: Area | 'an
   const nowMin = here.minutes;
   return slotStarts(ctx.settings, date).map(({ start, service }) => {
     if (state === 'past' || (today && start <= nowMin)) return { start, service, available: false, reason: 'past' };
-    if (today && start < nowMin + ctx.settings.leadMinutes) return { start, service, available: false, reason: 'soon' };
+    // The notice can reach into tomorrow (one day's notice = 1440 minutes), so count from now across days.
+    if (daysBetween(here.date, date) * 1440 + start < nowMin + ctx.settings.leadMinutes) return { start, service, available: false, reason: 'soon' };
     const ok = !!bestOption(ctx, date, start, party, area, { ignoreId });
     return ok ? { start, service, available: true } : { start, service, available: false, reason: 'full' };
   });
