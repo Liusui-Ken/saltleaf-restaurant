@@ -109,14 +109,14 @@ export function Timeline({
                           className={`blk ${b.status}${b.id === selId ? ' sel' : ''}`}
                           style={{ left: x(b.start), width: Math.max(28, b.duration * PX - 2) }}
                           onClick={() => onSelect(b)}
-                          title={`${fmtTime(b.start)} · ${b.name} · ${b.party} guests · ${b.status}${b.notes ? ' · ' + b.notes : ''}`}
+                          title={`${fmtTime(b.start)} · ${b.name} · ${b.party} guests · ${b.status}${b.notes ? ' · ' + b.notes : ''}${b.staffNotes ? ' · Staff: ' + b.staffNotes : ''}`}
                         >
                           <b>{b.name.split(' ')[0]}</b> {b.party}
                           {b.tableIds.length > 1 ? ' ⧉' : ''}
                           <br />
                           <span className="muted">{fmtTime(b.start)}</span>
                           {b.occasion ? ' · ' + b.occasion : ''}
-                          {b.notes ? ' · ✎' : ''}
+                          {b.notes || b.staffNotes ? ' · ✎' : ''}
                         </button>
                       ))}
                   </div>

@@ -51,7 +51,7 @@ function TablePicker({ ctx, date, start, party, ignoreId, value, onChange }: { c
   );
 }
 
-const formOf = (b: Booking) => ({ date: b.date, time: hhmm(b.start), party: b.party, tableIds: b.tableIds, notes: b.notes });
+const formOf = (b: Booking) => ({ date: b.date, time: hhmm(b.start), party: b.party, tableIds: b.tableIds, notes: b.notes, staffNotes: b.staffNotes });
 
 export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ctx; onClose: () => void; onSaved: (b: Booking) => void }) {
   useEscape(onClose);
@@ -133,8 +133,10 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
           <dd>{b.email ? <a href={`mailto:${b.email}`}>{b.email}</a> : '—'}</dd>
           <dt>Occasion</dt>
           <dd>{b.occasion || '—'}</dd>
-          <dt>Requests</dt>
+          <dt>Guest requests</dt>
           <dd>{b.notes || '—'}</dd>
+          <dt>Staff notes</dt>
+          <dd>{b.staffNotes || '—'}</dd>
           <dt>Source</dt>
           <dd>
             {b.source} · code <span style={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>{b.code}</span>
@@ -164,6 +166,7 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
                 party: f.party !== base.party ? f.party : undefined,
                 tableIds: f.tableIds.length && !sameTables ? f.tableIds : undefined,
                 notes: f.notes !== base.notes ? f.notes : undefined,
+                staffNotes: f.staffNotes !== base.staffNotes ? f.staffNotes : undefined,
               });
             }}
           >
@@ -187,10 +190,7 @@ export function BookingPanel({ b, ctx, onClose, onSaved }: { b: Booking; ctx: Ct
                 <TablePicker ctx={ctx} date={f.date} start={start} party={f.party} ignoreId={b.id} value={f.tableIds} onChange={(tableIds) => setF({ ...f, tableIds })} />
               </div>
             )}
-            <label className="field">
-              <span>Requests / staff notes</span>
-              <textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-            </label>
+            <NotesFields value={f} onChange={(v) => setF({ ...f, ...v })} />
             <div className="actions">
               <button className="btn primary" disabled={busy}>
                 {busy ? 'Saving…' : 'Save'}
@@ -217,6 +217,23 @@ export interface Draft {
   email: string;
   occasion: Occasion;
   notes: string;
+  staffNotes: string;
+}
+
+/** Two boxes, because the guest sees one of them when they look up their booking. */
+function NotesFields({ value, onChange }: { value: { notes: string; staffNotes: string }; onChange: (v: { notes?: string; staffNotes?: string }) => void }) {
+  return (
+    <>
+      <label className="field">
+        <span>Guest requests · the guest sees this</span>
+        <textarea maxLength={500} placeholder="One vegetarian, high chair…" value={value.notes} onChange={(e) => onChange({ notes: e.target.value })} />
+      </label>
+      <label className="field">
+        <span>Staff notes · only staff see this</span>
+        <textarea maxLength={500} placeholder="Regular, likes W2…" value={value.staffNotes} onChange={(e) => onChange({ staffNotes: e.target.value })} />
+      </label>
+    </>
+  );
 }
 
 export function NewBooking({ draft, ctx, onClose, onSaved }: { draft: Draft; ctx: Ctx; onClose: () => void; onSaved: (b: Booking) => void }) {
@@ -294,10 +311,7 @@ export function NewBooking({ draft, ctx, onClose, onSaved }: { draft: Draft; ctx
             <TablePicker ctx={ctx} date={d.date} start={start} party={d.party} value={d.tableIds} onChange={(tableIds) => setD({ ...d, tableIds })} />
           </div>
         )}
-        <label className="field">
-          <span>Requests / staff notes</span>
-          <textarea value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} />
-        </label>
+        <NotesFields value={d} onChange={(v) => setD({ ...d, ...v })} />
         {error && (
           <div className="banner error" role="alert">
             {error}

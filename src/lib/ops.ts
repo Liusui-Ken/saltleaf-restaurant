@@ -112,6 +112,7 @@ export function planGuestBooking(ctx: Ctx, input: GuestInput, now: Date, ids = {
     email,
     occasion: OCCASIONS.includes(input.occasion) ? input.occasion : '',
     notes: clean(input.notes, 500),
+    staffNotes: '',
     source: 'online',
     status: 'confirmed',
     createdAt: at,
@@ -138,6 +139,9 @@ function guestEditable(b: Booking, now: Date, timeZone?: string) {
     throw new BookingError('invalid', 'This booking has already started.');
   }
 }
+
+/** A booking as its guest may see it: everything about their own booking except the staff's notes. */
+export const forGuest = (b: Booking): Booking => ({ ...b, staffNotes: '' });
 
 export function planGuestCancel(b: Booking, now: Date, timeZone?: string): Booking {
   guestEditable(b, now, timeZone);
@@ -217,6 +221,7 @@ export function planAdminCreate(ctx: Ctx, input: AdminInput, now: Date, ids = { 
     email,
     occasion: OCCASIONS.includes(input.occasion) ? input.occasion : '',
     notes: clean(input.notes, 500),
+    staffNotes: clean(input.staffNotes, 500),
     source: input.source === 'walk-in' || input.source === 'phone' ? input.source : 'phone',
     status: input.status === 'seated' ? 'seated' : 'confirmed',
     createdAt: at,
@@ -230,6 +235,7 @@ export function planAdminUpdate(ctx: Ctx, b: Booking, patch: AdminPatch, now: Da
   if (patch.phone !== undefined) next.phone = clean(patch.phone, 30);
   if (patch.email !== undefined) next.email = clean(patch.email, 120).toLowerCase();
   if (patch.notes !== undefined) next.notes = clean(patch.notes, 500);
+  if (patch.staffNotes !== undefined) next.staffNotes = clean(patch.staffNotes, 500);
   if (patch.occasion !== undefined && OCCASIONS.includes(patch.occasion)) next.occasion = patch.occasion;
   if (patch.name !== undefined || patch.phone !== undefined || patch.email !== undefined) checkContact(next.name, next.phone, next.email, false);
 

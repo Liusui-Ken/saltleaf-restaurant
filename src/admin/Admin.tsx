@@ -121,7 +121,7 @@ function Desk({ onOut }: { onOut: () => void }) {
   const newDraft = (over: Partial<Draft> = {}): Draft => {
     const slots = ctx ? slotStarts(ctx.settings, date) : [];
     const nextSlot = slots.find((s) => date !== today || s.start > nowMin)?.start ?? 19 * 60;
-    return { source: 'phone', date, start: nextSlot, party: 2, tableIds: [], name: '', phone: '', email: '', occasion: '', notes: '', ...over };
+    return { source: 'phone', date, start: nextSlot, party: 2, tableIds: [], name: '', phone: '', email: '', occasion: '', notes: '', staffNotes: '', ...over };
   };
 
   return (

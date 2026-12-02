@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_SETTINGS, FLOOR } from '../src/lib/config.ts';
 import type { Ctx } from '../src/lib/engine.ts';
-import { holdsOf, makeCode, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from '../src/lib/ops.ts';
+import { forGuest, holdsOf, makeCode, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from '../src/lib/ops.ts';
 import { addDays, daysBetween, isDateKey } from '../src/lib/time.ts';
 import { BookingError, type Booking, type Settings } from '../src/lib/types.ts';
 
@@ -23,7 +23,7 @@ export interface AppOptions {
   timeZone?: string;
 }
 
-const COLS = ['id', 'code', 'date', 'start', 'duration', 'party', 'table_ids', 'name', 'phone', 'email', 'occasion', 'notes', 'source', 'status', 'created_at', 'updated_at'];
+const COLS = ['id', 'code', 'date', 'start', 'duration', 'party', 'table_ids', 'name', 'phone', 'email', 'occasion', 'notes', 'staff_notes', 'source', 'status', 'created_at', 'updated_at'];
 
 type Row = Record<string, string | number>;
 const toRow = (b: Booking): Row => ({
@@ -39,6 +39,7 @@ const toRow = (b: Booking): Row => ({
   email: b.email,
   occasion: b.occasion,
   notes: b.notes,
+  staff_notes: b.staffNotes,
   source: b.source,
   status: b.status,
   created_at: b.createdAt,
@@ -57,6 +58,7 @@ const fromRow = (r: Row): Booking => ({
   email: String(r.email),
   occasion: String(r.occasion) as Booking['occasion'],
   notes: String(r.notes),
+  staffNotes: r.staff_notes == null ? '' : String(r.staff_notes),
   source: String(r.source) as Booking['source'],
   status: String(r.status) as Booking['status'],
   createdAt: String(r.created_at),
@@ -81,11 +83,16 @@ export function createApp(opts: AppOptions) {
     CREATE TABLE IF NOT EXISTS bookings (
       id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, date TEXT NOT NULL, start INTEGER NOT NULL,
       duration INTEGER NOT NULL, party INTEGER NOT NULL, table_ids TEXT NOT NULL, name TEXT NOT NULL,
-      phone TEXT NOT NULL, email TEXT NOT NULL, occasion TEXT NOT NULL, notes TEXT NOT NULL,
+      phone TEXT NOT NULL, email TEXT NOT NULL, occasion TEXT NOT NULL, notes TEXT NOT NULL, staff_notes TEXT NOT NULL DEFAULT '',
       source TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS bookings_date ON bookings (date);
   `);
+  // Databases made before staff notes were split from guest requests get the column; old notes stay
+  // where they were (we can't tell who wrote them).
+  if (!(db.prepare('PRAGMA table_info(bookings)').all() as { name: string }[]).some((c) => c.name === 'staff_notes')) {
+    db.exec("ALTER TABLE bookings ADD COLUMN staff_notes TEXT NOT NULL DEFAULT ''");
+  }
   db.prepare('INSERT OR IGNORE INTO settings (id, json) VALUES (1, ?)').run(JSON.stringify(DEFAULT_SETTINGS));
 
   const q = {
@@ -208,12 +215,12 @@ ${payload}`).digest('base64url');
     if (m === 'POST' && p === '/api/bookings') {
       const input = (await body(req)) as never as Parameters<typeof planGuestBooking>[1];
       throttle('book:' + ip, 20);
-      return tx(() => insert(planGuestBooking(ctxFor(input.date), input, now())));
+      return forGuest(tx(() => insert(planGuestBooking(ctxFor(input.date), input, now()))));
     }
     if (m === 'POST' && p === '/api/bookings/find') {
       const b = await body(req);
       throttle('guest:' + ip, 30);
-      return findGuest(b.code, b.email);
+      return forGuest(findGuest(b.code, b.email));
     }
     if (m === 'POST' && p === '/api/bookings/cancel') {
       const b = await body(req);
@@ -221,7 +228,7 @@ ${payload}`).digest('base64url');
       return tx(() => {
         const next = planGuestCancel(findGuest(b.code, b.email), now(), opts.timeZone);
         q.update.run(toRow(next));
-        return next;
+        return forGuest(next);
       });
     }
     if (m === 'POST' && p === '/api/bookings/change') {
@@ -232,7 +239,7 @@ ${payload}`).digest('base64url');
         const to = { date: String(b.date), start: Number(b.start), party: Number(b.party) };
         const next = planGuestChange(ctxFor(to.date), cur, to, now());
         q.update.run(toRow(next));
-        return next;
+        return forGuest(next);
       });
     }
 

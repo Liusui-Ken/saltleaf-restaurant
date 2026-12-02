@@ -476,3 +476,16 @@ describe('reviewer findings (minor), 2026-12-02', () => {
     expect(planAdminUpdate(h.ctx(), b, { start: t(20) }, NOW).start).toBe(t(20));
   });
 });
+
+describe('staff notes in the browser demo', () => {
+  it('looking up a booking as the guest leaves the staff notes out; staff still see them', async () => {
+    // Why: in the demo the guest page and the staff screen share one store, so the filter must be in the store.
+    const store = new LocalStore({ now: () => NOW, latency: 0 });
+    const made = await store.book(guest());
+    await store.login('demo');
+    await store.update(made.id, { staffNotes: 'Complained last time' });
+    expect((await store.find(made.code, 'ada@example.com')).staffNotes).toBe('');
+    expect((await store.bookings(FRI, FRI)).find((b) => b.id === made.id)?.staffNotes).toBe('Complained last time');
+  });
+});
+

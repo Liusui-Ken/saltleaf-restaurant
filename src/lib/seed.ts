@@ -19,6 +19,7 @@ function rng(seed: number) {
 const FIRST = ['Olivia', 'Liam', 'Mei', 'Noah', 'Ava', 'Ethan', 'Sofia', 'Lucas', 'Hana', 'Mateo', 'Chloe', 'James', 'Yuki', 'Amir', 'Grace', 'Daniel', 'Priya', 'Leo', 'Isla', 'Marcus', 'Elena', 'Kai', 'Zoe', 'Ryan', 'Nora', 'Wei', 'Clara', 'Omar', 'Lily', 'Jonah'];
 const LAST = ['Chen', 'Garcia', 'Smith', 'Nguyen', 'Patel', 'Kim', 'Rossi', 'Müller', 'Lin', 'Okafor', 'Silva', 'Brown', 'Tanaka', 'Cohen', 'Walker', 'Huang', 'Martin', 'Lopez', 'Wang', 'Novak'];
 const NOTES = ['', '', '', '', '', 'Window seat if possible', 'One vegetarian', 'Nut allergy', 'High chair please', 'Celebrating a promotion', 'Gluten free', 'Running 10 min late maybe', 'Quiet table please'];
+const STAFF_NOTES = ['', '', '', '', '', '', '', '', 'Regular, likes W2', 'VIP, comp dessert', 'Asked for the bill quickly last time', 'Confirmed by phone'];
 const OCC: Occasion[] = ['', '', '', '', '', '', 'birthday', 'anniversary', 'business', 'date'];
 
 /** Busier on weekends and at 7 pm. */
@@ -74,6 +75,8 @@ export function seedBookings(settings: Settings, floor: Floor, now: Date, seed =
           email: `${first}.${last}`.toLowerCase().replace(/[^a-z.]/g, '') + '@example.com',
           occasion: pick(OCC),
           notes: pick(NOTES),
+          // Picked by position, not from the random stream, so every other sample detail stays the same.
+          staffNotes: STAFF_NOTES[out.length % STAFF_NOTES.length],
           source,
           status,
           createdAt: created.toISOString(),

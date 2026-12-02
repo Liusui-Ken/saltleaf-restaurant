@@ -54,7 +54,10 @@ export interface Booking {
   phone: string;
   email: string;
   occasion: Occasion;
+  /** The guest's own requests ("one vegetarian"). The guest sees these when looking up the booking. */
   notes: string;
+  /** Staff only ("complained last time", "regular, likes W2"). Never sent to the guest. */
+  staffNotes: string;
   source: Source;
   status: Status;
   createdAt: string;
@@ -128,6 +131,7 @@ export interface AdminInput {
   email: string;
   occasion: Occasion;
   notes: string;
+  staffNotes?: string;
   source: Source;
   status: 'confirmed' | 'seated';
 }
@@ -139,6 +143,7 @@ export interface AdminPatch {
   party?: number;
   tableIds?: string[];
   notes?: string;
+  staffNotes?: string;
   name?: string;
   phone?: string;
   email?: string;

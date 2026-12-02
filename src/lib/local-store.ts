@@ -2,7 +2,7 @@
 // and each visitor gets their own private copy of the restaurant.
 import { DEFAULT_SETTINGS, FLOOR } from './config.ts';
 import type { Ctx } from './engine.ts';
-import { holdsOf, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from './ops.ts';
+import { forGuest, holdsOf, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from './ops.ts';
 import { seedBookings } from './seed.ts';
 import type { PublicInfo, Store } from './store.ts';
 import { addDays, daysBetween, dateKey } from './time.ts';
@@ -54,6 +54,8 @@ export class LocalStore implements Store {
       saved = null;
     }
     if (!saved?.bookings || !saved.settings) return this.persist(this.fresh());
+    // Saved by an older version, before staff notes had their own field.
+    saved.bookings = saved.bookings.map((b) => ({ ...b, staffNotes: b.staffNotes ?? '' }));
     // Coming back days later: refresh the sample bookings around the new "today", but keep
     // anything the visitor booked themselves that is still upcoming.
     if (daysBetween(saved.seededOn, dateKey(this.now())) >= 3) {
@@ -110,22 +112,22 @@ export class LocalStore implements Store {
 
   async book(input: GuestInput) {
     await wait(this.latency * 2);
-    return this.put(planGuestBooking(this.ctx(), input, this.now()));
+    return forGuest(this.put(planGuestBooking(this.ctx(), input, this.now())));
   }
 
   async find(code: string, email: string) {
     await wait(this.latency);
-    return copy(this.byGuest(code, email));
+    return forGuest(copy(this.byGuest(code, email)));
   }
 
   async cancel(code: string, email: string) {
     await wait(this.latency);
-    return this.put(planGuestCancel(this.byGuest(code, email), this.now()));
+    return forGuest(this.put(planGuestCancel(this.byGuest(code, email), this.now())));
   }
 
   async change(code: string, email: string, to: { date: string; start: number; party: number }) {
     await wait(this.latency);
-    return this.put(planGuestChange(this.ctx(), this.byGuest(code, email), to, this.now()));
+    return forGuest(this.put(planGuestChange(this.ctx(), this.byGuest(code, email), to, this.now())));
   }
 
   async login(password: string) {

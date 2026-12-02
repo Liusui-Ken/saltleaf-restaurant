@@ -197,6 +197,55 @@ describe('real-life server situations', () => {
   });
 });
 
+describe('staff notes stay with the staff', () => {
+  it('a guest never gets the staff notes back, whether booking, looking up, changing or cancelling', async () => {
+    // Why: staff write things like "complained last time"; the guest reading that on their phone is a lost customer.
+    const s = await start({ dbPath: ':memory:', adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      const token = (await s.req('POST', '/api/admin/login', { password: 'pw' })).data.token;
+      const made = (await s.req('POST', '/api/bookings', { ...guest, notes: 'One vegetarian' })).data;
+      expect(made.staffNotes).toBe('');
+      const saved = await s.req('PATCH', `/api/admin/bookings/${made.id}`, { staffNotes: 'Complained last time' }, token);
+      expect(saved.data.staffNotes).toBe('Complained last time');
+      expect(saved.data.notes).toBe('One vegetarian');
+      const who = { code: made.code, email: guest.email };
+      for (const [p, body] of [['/api/bookings/find', who], ['/api/bookings/change', { ...who, date: guest.date, start: 20 * 60, party: 2 }], ['/api/bookings/cancel', who]] as const) {
+        const r = await s.req('POST', p, body);
+        expect(r.status, p).toBe(200);
+        expect(JSON.stringify(r.data), p).not.toMatch(/Complained/);
+        expect(r.data.notes, p).toBe('One vegetarian');
+      }
+      // …and staff still see it after the guest's change and cancel.
+      const list = (await s.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token)).data as unknown as { id: string; staffNotes: string }[];
+      expect(list.find((x) => x.id === made.id)?.staffNotes).toBe('Complained last time');
+    } finally {
+      s.stop();
+    }
+  });
+
+  it('a database from before the split opens, keeps its bookings and gets an empty staff-notes field', async () => {
+    // Why: a restaurant already running the old version must not lose bookings when it updates.
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'saltleaf-')), 'old.db');
+    const old = new DatabaseSync(dbPath);
+    old.exec(`CREATE TABLE bookings (
+      id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, date TEXT NOT NULL, start INTEGER NOT NULL,
+      duration INTEGER NOT NULL, party INTEGER NOT NULL, table_ids TEXT NOT NULL, name TEXT NOT NULL,
+      phone TEXT NOT NULL, email TEXT NOT NULL, occasion TEXT NOT NULL, notes TEXT NOT NULL,
+      source TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+    old.prepare(`INSERT INTO bookings VALUES ('b1','OLD123','2026-12-04',1140,90,2,'["W1"]','Ada Park','555 010 1234','ada@example.com','','Window seat','online','confirmed','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`).run();
+    old.close();
+    const s = await start({ dbPath, adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      const token = (await s.req('POST', '/api/admin/login', { password: 'pw' })).data.token;
+      const list = (await s.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token)).data as unknown as { code: string; notes: string; staffNotes: string }[];
+      expect(list).toEqual([expect.objectContaining({ code: 'OLD123', notes: 'Window seat', staffNotes: '' })]);
+      expect((await s.req('POST', '/api/bookings', { ...guest, tableIds: ['W2'] })).status).toBe(200);
+    } finally {
+      s.stop();
+    }
+  });
+});
+
 describe('minor reviewer findings, 2026-12-02', () => {
   it('changing the staff password signs out everyone who signed in with the old one', async () => {
     // Why: you change the password because someone left or it leaked; their sign-in must stop working now, not in 12 hours.

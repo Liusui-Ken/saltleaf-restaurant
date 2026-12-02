@@ -46,13 +46,13 @@ export function BookingList({ date, onSelect, onBookings }: { date: string; onSe
     const needle = q.trim().toLowerCase();
     return (rows ?? [])
       .filter((b) => status === 'all' || b.status === status)
-      .filter((b) => !needle || [b.name, b.phone, b.email, b.code, b.notes, b.tableIds.join(' ')].some((s) => s.toLowerCase().includes(needle)))
+      .filter((b) => !needle || [b.name, b.phone, b.email, b.code, b.notes, b.staffNotes, b.tableIds.join(' ')].some((s) => s.toLowerCase().includes(needle)))
       .sort((a, b) => (a.date === b.date ? a.start - b.start : a.date < b.date ? -1 : 1));
   }, [rows, status, q]);
 
   const exportCsv = () => {
-    const head = ['Date', 'Time', 'Name', 'Guests', 'Tables', 'Status', 'Source', 'Phone', 'Email', 'Occasion', 'Notes', 'Code'];
-    const lines = shown.map((b) => [b.date, fmtTime(b.start), b.name, b.party, b.tableIds.join('+'), b.status, b.source, b.phone, b.email, b.occasion, b.notes, b.code].map(csvCell).join(','));
+    const head = ['Date', 'Time', 'Name', 'Guests', 'Tables', 'Status', 'Source', 'Phone', 'Email', 'Occasion', 'Guest requests', 'Staff notes', 'Code'];
+    const lines = shown.map((b) => [b.date, fmtTime(b.start), b.name, b.party, b.tableIds.join('+'), b.status, b.source, b.phone, b.email, b.occasion, b.notes, b.staffNotes, b.code].map(csvCell).join(','));
     download(`saltleaf-bookings-${from}${to !== from ? '-to-' + to : ''}.csv`, '﻿' + [head.join(','), ...lines].join('\r\n'), 'text/csv');
   };
 
@@ -100,7 +100,7 @@ export function BookingList({ date, onSelect, onBookings }: { date: string; onSe
               <th>Status</th>
               <th>Source</th>
               <th>Phone</th>
-              <th>Requests</th>
+              <th>Notes</th>
             </tr>
           </thead>
           <tbody>
@@ -119,7 +119,14 @@ export function BookingList({ date, onSelect, onBookings }: { date: string; onSe
                 </td>
                 <td className="muted">{b.source}</td>
                 <td className="muted">{b.phone}</td>
-                <td className="notes">{b.notes}</td>
+                <td className="notes">
+                  {b.notes}
+                  {b.staffNotes && (
+                    <div className="muted">
+                      <b>Staff:</b> {b.staffNotes}
+                    </div>
+                  )}
+                </td>
               </tr>
             ))}
             {rows && !shown.length && (
