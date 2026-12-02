@@ -84,6 +84,27 @@ ADMIN_PASSWORD='choose-a-long-one' RESTAURANT_TZ=America/New_York npm run server
 
 **Backups.** `npm run backup` saves a snapshot to `backups/` (safe while the server is running; keeps the newest 30). Run it daily from the host's scheduler, and copy `backups/` somewhere else now and then. Don't copy `saltleaf.db` by hand while the server runs: the latest bookings may not be in that file yet. To restore, stop the server and put a backup in place of `saltleaf.db`.
 
+### Deploy on Railway
+
+Any host that runs Node.js and keeps a file between restarts works. On [Railway](https://railway.com):
+
+1. **New Project → Deploy from GitHub repo** → pick this repository.
+2. On the service, **Variables → Raw Editor**, paste and fill in:
+   ```
+   ADMIN_PASSWORD=choose-a-long-one
+   RESTAURANT_TZ=America/New_York
+   DB_PATH=/data/saltleaf.db
+   TOKEN_SECRET=any-long-random-string
+   TRUST_PROXY=1
+   RAILPACK_NODE_VERSION=24
+   RAILPACK_BUILD_CMD=npm run build:server
+   RAILPACK_START_CMD=npm run server
+   ```
+3. **Add a volume** to the service, mounted at `/data` (this is where bookings live; without it they are lost on every deploy).
+4. **Settings → Networking → Generate Domain**, then open it. Staff screen: `/#/admin`.
+
+The Hobby plan (about $5/month) keeps the site awake; on the free plan it sleeps when idle and takes a few seconds to wake.
+
 API: `GET /api/info`, `GET /api/holds`, `POST /api/bookings`, `POST /api/bookings/find|cancel|change`, `POST /api/admin/login`, `GET|POST /api/admin/bookings`, `PATCH /api/admin/bookings/:id`, `PUT /api/admin/settings`.
 
 ## Making it yours
