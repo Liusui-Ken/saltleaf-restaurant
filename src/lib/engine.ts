@@ -1,7 +1,7 @@
 // Availability rules. Pure functions of (settings, floor, current holds, now): the browser uses
 // them to draw the booking screens and the server re-runs the same checks before saving anything.
 import { addDays, clock, daysBetween, isDateKey, weekday } from './time.ts';
-import { ACTIVE, type Area, type Floor, type Hold, type Service, type Settings, type Table } from './types.ts';
+import { ACTIVE, type Area, type Booking, type Floor, type Hold, type Service, type Settings, type Table } from './types.ts';
 
 export interface Ctx {
   settings: Settings;
@@ -158,4 +158,21 @@ export function dayLoad(ctx: Ctx, date: string): number {
     used += h.tableIds.reduce((n, id) => n + (seatsById.get(id) ?? 0), 0) * h.duration;
   }
   return Math.min(1, used / (seats * minutes));
+}
+
+/**
+ * Upcoming bookings that new settings would leave stranded: on a day now closed, or at a time no
+ * longer inside opening hours. Saving settings never cancels anyone, so staff must contact them.
+ * Closing an area is not listed: it only stops online booking there, staff can still seat people.
+ */
+export function strandedBookings(s: Settings, bookings: Booking[], now: Date): { booking: Booking; reason: string }[] {
+  const today = clock(now, s.timeZone).date;
+  const out: { booking: Booking; reason: string }[] = [];
+  for (const b of bookings) {
+    if (!ACTIVE.includes(b.status) || b.date < today) continue;
+    const svs = servicesOn(s, b.date);
+    if (!svs.length) out.push({ booking: b, reason: 'The restaurant is now closed that day.' });
+    else if (!svs.some((sv) => b.start >= sv.open && b.start <= sv.lastSeating)) out.push({ booking: b, reason: 'The time is now outside the opening hours.' });
+  }
+  return out.sort((a, b) => a.booking.date.localeCompare(b.booking.date) || a.booking.start - b.booking.start);
 }

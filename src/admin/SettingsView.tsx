@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { dateKey, dayName, fmtDate, hhmm, parseHhmm } from '../lib/time.ts';
-import { AREA_LABEL, AREAS, type Settings } from '../lib/types.ts';
+import { strandedBookings } from '../lib/engine.ts';
+import { addDays, clock, dateKey, dayName, fmtDate, hhmm, parseHhmm } from '../lib/time.ts';
+import { AREA_LABEL, AREAS, type Booking, type Settings } from '../lib/types.ts';
 import { Icon } from '../shared.tsx';
 import { errText, store } from '../util.ts';
 
@@ -15,6 +16,7 @@ export function SettingsView({ settings, onSaved, onReset }: { settings: Setting
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [stranded, setStranded] = useState<{ booking: Booking; reason: string }[]>([]);
 
   const setDay = (i: number, d: Svc[]) => setWeek(week.map((x, j) => (j === i ? d : x)));
   const num = (k: keyof Settings) => (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: Number(e.target.value) });
@@ -32,6 +34,16 @@ export function SettingsView({ settings, onSaved, onReset }: { settings: Setting
       onSaved(saved);
       setS(saved);
       setMsg({ ok: true, text: 'Saved. The booking page uses the new settings straight away.' });
+      // Saving never cancels anyone: list guests already booked into hours that are now closed.
+      setStranded([]);
+      try {
+        const today = clock(new Date(), saved.timeZone).date;
+        const hit = strandedBookings(saved, await store.bookings(today, addDays(today, 366)), new Date());
+        setStranded(hit);
+        if (hit.length) setMsg({ ok: false, text: `Saved. ${hit.length} booked guest${hit.length > 1 ? 's' : ''} to contact, see the list above.` });
+      } catch {
+        setMsg({ ok: false, text: 'Saved, but the bookings could not be checked. Look for guests booked outside the new hours in the list view.' });
+      }
     } catch (e) {
       setMsg({ ok: false, text: errText(e) });
     } finally {
@@ -185,6 +197,22 @@ export function SettingsView({ settings, onSaved, onReset }: { settings: Setting
           )}
         </div>
       </div>
+      {stranded.length > 0 && (
+        <div className="banner error stranded" role="alert">
+          <div>
+            <strong>
+              {stranded.length} guest{stranded.length > 1 ? 's are' : ' is'} still booked outside the new hours. Saving did not cancel them, so please contact them:
+            </strong>
+            <ul>
+              {stranded.map(({ booking: b, reason }) => (
+                <li key={b.id}>
+                  {fmtDate(b.date, { weekday: true })} {hhmm(b.start)} · {b.name}, party of {b.party} · {b.phone} · {reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
       <div className="save-bar">
         {msg && (
           <span className={`banner ${msg.ok ? 'ok' : 'error'}`} role="status">

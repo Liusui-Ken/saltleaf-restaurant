@@ -1418,6 +1418,12 @@ a {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+.stranded ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  max-height: 240px;
+  overflow-y: auto;
+}
 .save-bar {
   position: sticky;
   bottom: 0;

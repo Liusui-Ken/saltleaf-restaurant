@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, FLOOR } from './config.ts';
-import { bestOption, daySlots, freeTables, nextOpenDays, options, type Ctx } from './engine.ts';
+import { bestOption, daySlots, freeTables, nextOpenDays, options, strandedBookings, type Ctx } from './engine.ts';
 import { bookingIcs } from './ics.ts';
 import { LocalStore } from './local-store.ts';
 import { holdsOf, makeCode, makeId, matchesGuest, planAdminCreate, planAdminUpdate, planGuestBooking, planGuestCancel, planGuestChange, validateSettings } from './ops.ts';
@@ -279,6 +279,34 @@ describe('staff', () => {
     expectError(() => validateSettings({ ...DEFAULT_SETTINGS, week }), 'invalid');
     week[5] = [{ name: 'Dinner', open: t(21), lastSeating: t(17) }];
     expectError(() => validateSettings({ ...DEFAULT_SETTINGS, week }), 'invalid');
+  });
+});
+
+describe('changing opening hours when guests are already booked', () => {
+  // Why: closing Dec 24 for a private event, or cutting dinner short, does not cancel the guests who
+  // already booked. If staff aren't told who they are, those guests arrive at a closed restaurant.
+  it('lists the upcoming bookings that now fall on a closed day or outside the new hours', () => {
+    const h = house();
+    const late = h.book({ start: t(20, 30) });
+    const early = h.book({ start: t(18), tableIds: [] });
+    const lunch = h.book({ start: t(12), tableIds: [] });
+    const cancelled = { ...h.book({ start: t(20, 30), tableIds: [] }), status: 'cancelled' as const };
+    h.replace(cancelled);
+    const past = { ...late, id: 'old', date: '2026-11-27' };
+    const all = [...h.bookings, past];
+
+    const closedDay = { ...DEFAULT_SETTINGS, closedDates: [FRI] };
+    expect(strandedBookings(closedDay, all, NOW).map((x) => x.booking.id).sort()).toEqual([early.id, late.id, lunch.id].sort());
+
+    const shortDinner: Settings = { ...DEFAULT_SETTINGS, week: DEFAULT_SETTINGS.week.map((d) => d.map((sv) => (sv.lastSeating > t(19) ? { ...sv, lastSeating: t(19) } : sv))) };
+    const hit = strandedBookings(shortDinner, all, NOW);
+    expect(hit.map((x) => x.booking.id)).toEqual([late.id]);
+    expect(hit[0].reason).toMatch(/opening hours/);
+  });
+  it('does not flag bookings in an area closed to online booking, since staff can still seat them there', () => {
+    const h = house();
+    h.book({ start: t(19), area: 'patio' });
+    expect(strandedBookings({ ...DEFAULT_SETTINGS, closedAreas: ['patio'] }, h.bookings, NOW)).toEqual([]);
   });
 });
 
