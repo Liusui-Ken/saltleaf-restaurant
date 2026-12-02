@@ -1,5 +1,8 @@
 import { createServer, type Server } from 'node:http';
+import { mkdtempSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
 
@@ -124,6 +127,70 @@ describe('a server running on UTC for a restaurant in New York', () => {
     } finally {
       srv.close();
       ny.close();
+    }
+  });
+});
+
+async function start(opts: Parameters<typeof createApp>[0]) {
+  const a = createApp(opts);
+  const srv = createServer(async (req, res) => {
+    if (!(await a.handle(req, res))) res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => srv.listen(0, r));
+  const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const req = async (method: string, path: string, body?: unknown, token?: string) => {
+    const res = await fetch(url + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, data: (await res.json()) as Record<string, any> };
+  };
+  return { req, stop: () => (srv.close(), a.close()) };
+}
+
+describe('real-life server situations', () => {
+  it('two staff moving different bookings onto the same table at the same moment: one wins, one is told', async () => {
+    // Why: on a busy night two hosts click at once. If both saves went through, two parties would
+    // be promised the same table at the same time.
+    const s = await start({ dbPath: ':memory:', adminPassword: 'pw', secret: 's', now: () => NOW });
+    try {
+      const token = (await s.req('POST', '/api/admin/login', { password: 'pw' })).data.token;
+      const a = (await s.req('POST', '/api/bookings', { ...guest, tableIds: ['W1'] })).data;
+      const b = (await s.req('POST', '/api/bookings', { ...guest, tableIds: ['W2'], email: 'bo@example.com' })).data;
+      const [r1, r2] = await Promise.all([
+        s.req('PATCH', `/api/admin/bookings/${a.id}`, { tableIds: ['W3'] }, token),
+        s.req('PATCH', `/api/admin/bookings/${b.id}`, { tableIds: ['W3'] }, token),
+      ]);
+      expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+      expect([r1, r2].find((r) => r.status === 409)!.data.error).toBeTruthy();
+      const list = (await s.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token)).data as unknown as { tableIds: string[] }[];
+      expect(list.filter((x) => x.tableIds.includes('W3'))).toHaveLength(1);
+    } finally {
+      s.stop();
+    }
+  });
+
+  it('after a restart the bookings are still there, and with TOKEN_SECRET set staff stay signed in', async () => {
+    // Why: hosts restart servers for updates. Losing tonight's bookings, or kicking the host out of
+    // the staff screen mid-service, is not acceptable.
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'saltleaf-')), 'test.db');
+    const first = await start({ dbPath, adminPassword: 'pw', secret: 'kept', now: () => NOW });
+    const token = (await first.req('POST', '/api/admin/login', { password: 'pw' })).data.token;
+    const made = (await first.req('POST', '/api/bookings', guest)).data;
+    first.stop();
+
+    const second = await start({ dbPath, adminPassword: 'pw', secret: 'kept', now: () => NOW });
+    try {
+      const list = await second.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token);
+      expect(list.status).toBe(200);
+      expect((list.data as unknown as { code: string }[]).map((x) => x.code)).toContain(made.code);
+    } finally {
+      second.stop();
+    }
+    // Without a fixed secret the old sign-in stops working (as documented), but the data is kept.
+    const third = await start({ dbPath, adminPassword: 'pw', now: () => NOW });
+    try {
+      expect((await third.req('GET', '/api/admin/bookings?from=2026-12-04&to=2026-12-04', undefined, token)).status).toBe(401);
+      expect((await third.req('POST', '/api/bookings/find', { code: made.code, email: guest.email })).status).toBe(200);
+    } finally {
+      third.stop();
     }
   });
 });
